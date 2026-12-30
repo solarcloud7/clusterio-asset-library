@@ -13,6 +13,7 @@ import {archive, installation, mod} from "../../../test/fixtures/installation.mj
 import {ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryStatusRequest} from "../index.js";
 import {artworkFixture, factorioSite, packFixture, still} from "./artwork-fixture.mjs";
 import {buildSite, local, serve, subscriptions} from "./dashboard-site.mjs";
+import {comparisonFixture, checkComparison} from "./capture-fixture.mjs";
 
 // Distinct opaque and transparent areas make cropping or scaling visible.
 function sheet(width, height) {
@@ -129,6 +130,18 @@ test("browse retained originals in Clusterio with evidence for every read", {tim
     await page.getByText("No artwork has been imported yet.").waitFor();
     assert.equal(new URL(page.url()).pathname, "/asset-library");
     await screenshot("empty");
+  });
+
+  await step("the capture tab uses local files without requesting artwork", async () => {
+    const dir = await mkdtemp(join(tmpdir(), "local-captures-"));
+    t.after(() => rm(dir, {recursive: true, force: true}));
+    await comparisonFixture(dir);
+    const before = requests.length;
+    await page.getByRole("tab", {name: "Captures"}).click();
+    await checkComparison(page, dir);
+    assert.equal(requests.length, before);
+    await screenshot("capture-viewer");
+    await page.getByRole("tab", {name: "Files"}).click();
   });
 
   await step("a controller without a service URL explains itself and can recover", async () => {

@@ -2,6 +2,7 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import {Alert, Button, Empty, Input, Select, Spin, Tabs, theme} from "antd";
 import {PageHeader, PageLayout} from "@clusterio/web_ui";
 import {ArtworkViewer} from "./artwork-viewer.jsx";
+import {CaptureViewer} from "./capture-viewer.jsx";
 import {useArtworkChanges, useStatus} from "./changes.js";
 import {Items} from "./items.jsx";
 import {Overview} from "./overview.jsx";
@@ -268,6 +269,7 @@ export function ArtworkBrowser({client, statusClient, artworkEvents, statusEvent
       {browsable && <div ref={browser} className={statusClient ? "al-browser al-panel" : "al-browser"}><Tabs activeKey={view} onChange={choose} items={[
         {key: "items", label: "Items", children: turn === undefined ? <Spin/> : <Items key={pairKey} client={items} turn={turn} colors={colors} onFirst={start}/>},
         {key: "files", label: "Files", children: files},
+        {key: "captures", label: "Captures", children: <CaptureViewer/>},
       ]}/></div>}
     </div>
   </PageLayout>;

@@ -133,6 +133,13 @@ test("consumers recheck the same immutable capture and reject mismatched packs, 
   const save = value => writeFile(join(folder, "manifest.json"), JSON.stringify(value));
   await save({...manifest, evidence});
   assert.equal((await openReference(directory, key)).evidence, evidence);
+  const {importReference} = await import("../packages/capture/collection.js");
+  const collection = await temporary(t);
+  assert.equal(await importReference(directory, collection, key), "added");
+  assert.equal(await importReference(directory, collection, key), "existing");
+  const saved = await openReference(collection, key, evidence);
+  const {stat} = await import("node:fs/promises");
+  assert.equal((await stat(join(folder, "95.png"))).ino, (await stat(join(saved.folder, "95.png"))).ino);
   await assert.rejects(openReference(directory, key, sha("maraxsis")), /identity/);
   await assert.rejects(openReference(directory, "../elsewhere"), /key/);
   await save({...manifest, shadows: undefined, evidence});
@@ -140,6 +147,8 @@ test("consumers recheck the same immutable capture and reject mismatched packs, 
   await save({...manifest, evidence});
   await writeFile(join(folder, "95.png"), "corrupt");
   await assert.rejects(openReference(directory, key), /Damaged/);
+  await assert.rejects(openReference(collection, key, evidence), /Damaged/);
+  await assert.rejects(importReference(directory, collection, key), /Damaged/);
   await rm(join(folder, "95.json"));
   await assert.rejects(openReference(directory, key), {code: "ENOENT"});
 });

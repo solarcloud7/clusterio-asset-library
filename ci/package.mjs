@@ -71,6 +71,23 @@ try {
     "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
+  // Exercise the package export and the layout used by offline file-based consumers.
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {compareRegion, writeScores} from "@solarcloud7/clusterio-capture/comparison";
+    import {withTickMarker, verifyTickMarker} from "@solarcloud7/clusterio-capture/timing";
+    const entry = import.meta.resolve("@solarcloud7/clusterio-capture");
+    const timing = await import(new URL("./timing.js", entry));
+    assert.equal(timing.withTickMarker, withTickMarker);
+    assert.equal(timing.verifyTickMarker, verifyTickMarker);
+    const local = await import(new URL("./comparison.js", entry));
+    assert.equal(local.compareRegion, compareRegion);
+    assert.equal(local.writeScores, writeScores);
+    const background = Buffer.alloc(6);
+    const score = compareRegion(background, Buffer.from([9,0,0, 0,0,3]), {width: 2, height: 1, left: 1, background});
+    assert.deepEqual(score, {measured: 1, changed: 0, peak: 3});
+    assert.equal(await writeScores("../../scores.json", [score]), true);
+  `], {cwd: join(workspace, "packages/capture"), stdio: "inherit"});
   const web = join(workspace, "packages/plugin/dist/web");
   const {main} = await json(join(web, "manifest.json"));
   const bundle = await import(pathToFileURL(join(web, main)));

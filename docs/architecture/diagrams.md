@@ -27,7 +27,7 @@ Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-
 |---|---|
 | Readers | [Consumer choices](../images/consumer-choice.svg) · [Icon lookup and ambiguity](../images/icon-selection.svg) |
 | Maps and blueprints | [Atlas marker and texture paths](../consumers/atlas.md#one-texture-reader-two-kinds-of-output) · [Blueprint cover and scene](../images/blueprint-rendering.svg) |
-| Controller consumers | [Chat Relay approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Surface Export destination](../consumers/surface-export.md#a-gateway-to-nauvis) |
+| Controller consumers | [Sharing a development cluster](../clusterio.md#sharing-a-development-cluster) · [Chat Relay approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Surface Export destination](../consumers/surface-export.md#a-gateway-to-nauvis) |
 | Icon sizes | [Export comparison](../images/export-comparison.svg) shows the capped catalog sizes. [Direct service reads](../graphics.md#icon-sizes) can return larger icons. |
 | Pack lifecycle | [Interactive walkthrough of six scenarios](../asset-library-lifecycle.html) · [Controller and service exchange](../images/build-host.svg) |
 

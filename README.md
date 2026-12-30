@@ -79,5 +79,6 @@ Provide a full matching client. Include the enabled built-ins and all required m
 - `pnpm run test:principal /game/data` runs the [optional real-client check](packages/plugin/test/real-principal.mjs) with a clean full installation and a generated mod. It checks an icon override, an old pinned reader, original PNG bytes, processing reuse and parity with a separate ZIP-based Factorio run. Append `/mods` to test a trusted staged pack instead. Supply `mod-list.json` and the exact versions and archives of all enabled mods and dependencies.
 - `CHAT_RELAY_CHECKOUT` enables the optional paired [Chat Relay checks](docs/chat-relay.md). `pnpm run test:relay` requires the trusted consumer checkout.
 - [Reference capture](docs/shared-capture.md) tests rendered scenes separately. An ordinary asset lookup never starts a capture.
+- [Capture viewer](docs/shared-capture.md#inspect-saved-captures) compares saved scenes and application renders offline or in the dashboard.
 
 See [icon selection](docs/graphics.md), [consumer guides](docs/consumers/README.md) and [release checks](docs/publishing.md).

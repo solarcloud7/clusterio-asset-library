@@ -5,7 +5,7 @@
   "version": "0.1.0",
   "description": "Capture lossless offline Factorio references for independent renderer verification.",
   "engines": {"node": ">=24"},
-  "exports": {".": "./index.js"},
+  "exports": {".": "./index.js", "./comparison": "./comparison.js", "./timing": "./timing.js"},
   "dependencies": {
     "@solarcloud7/clusterio-asset-library": "workspace:*",
     "pngjs": "7.0.0"

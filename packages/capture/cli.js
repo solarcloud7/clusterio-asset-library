@@ -2,10 +2,11 @@ import {hash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import {join, resolve} from "node:path";
 import {capture} from "./index.js";
+import {collectionRoot} from "./collection.js";
 
 const [file, clientRoot, destination, modRoot] = process.argv.slice(2);
-if (!destination) throw new Error("Usage: node cli.js SCENE.json FACTORIO_ROOT OUTPUT [MOD_DIRECTORY]");
-const client = resolve(clientRoot), directory = resolve(destination);
+if (!clientRoot) throw new Error("Usage: node cli.js SCENE.json FACTORIO_ROOT [OUTPUT [MOD_DIRECTORY]]");
+const client = resolve(clientRoot), directory = destination ? resolve(destination) : collectionRoot();
 const scene = JSON.parse(await readFile(file, "utf8"));
 const game = JSON.parse(await readFile(join(client, "data/base/info.json"), "utf8")).version;
 const executable = join(client, "bin", process.arch === "arm64" ? "arm64" : "x64",

@@ -1,6 +1,8 @@
 import {readFile} from "node:fs/promises";
+import {resolve} from "node:path";
 import {openService} from "./packages/service/src/index.js";
 import {captureRetained} from "./packages/capture/index.js";
+import {collectionRoot, importReference} from "./packages/capture/collection.js";
 
 const [file, selection = "default"] = process.argv.slice(2);
 if (!file) throw new Error("Usage: pnpm capture:retained SCENE.json [SELECTION]");
@@ -10,5 +12,6 @@ try {
   const {revision} = library.pointer(selection);
   if (!revision) throw new Error("No resolved revision for " + selection);
   const {key, folder, cached, evidence} = await library.withInputs(revision, inputs => captureRetained({...inputs, scene}));
-  console.log(JSON.stringify({revision, key, folder, cached, evidence}, null, 2));
+  const collection = await importReference(resolve(folder, "../.."), collectionRoot(), key);
+  console.log(JSON.stringify({revision, key, folder, cached, evidence, collection}, null, 2));
 } finally { await library.close(); }
