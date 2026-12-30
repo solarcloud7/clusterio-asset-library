@@ -56,6 +56,10 @@ export type SpriteState = {direction: Dir16; columns1: Columns1; variation?: nev
 
 type Selector = {category: string; type?: never} | {type: string; category?: never};
 export type SpriteQuery = Selector & {name: string; state?: SpriteState};
+/** A verified rectangle, optionally reduced to fit a smaller output grid. No scene coordinates. */
+export interface RegionQuery {
+  kind: "region"; path: string; sha256: string; region: Region; size?: {width: number; height: number};
+}
 export type AssetQuery = {kind: "original"; path: string}
   | (Selector & IconSize & {kind: "icon"; name: string; digest?: boolean; layersOnly?: boolean})
   | (SpriteQuery & {kind: "sprite"});
@@ -155,10 +159,13 @@ export interface PackStatus extends Selection {
   gaps: readonly {application: string; required: boolean; query: Requirement; missing: readonly AssetGap[]}[];
 }
 
+export type RegionResult = Omit<AssetResult, "kind"> & {kind: "region"};
+
 export interface ServiceReader extends AssetReader {
   getIcon(query: IconQuery): Promise<ServiceImage | undefined>;
   getSignalIcon(signal: Signal): Promise<ServiceImage | undefined>;
   batch(queries: readonly AssetQuery[]): Promise<readonly AssetResult[]>;
+  batch(queries: readonly (AssetQuery | RegionQuery)[]): Promise<readonly (AssetResult | RegionResult)[]>;
   getOriginal(path: string): Promise<ServiceImage | undefined>;
   getLayers(query: SpriteQuery): Promise<AssetResult>;
   listIcons(category: string): Promise<readonly (IconEntry & {inputs: string; gaps: readonly AssetGap[]})[]>;

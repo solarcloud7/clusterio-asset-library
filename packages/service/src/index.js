@@ -84,7 +84,7 @@ async function initialize(store, options) {
     async machines(revision, queries) { return machinePictures(await resolver.open(revision), queries); },
     async railProfile(revision) { return railProfile(await resolver.open(revision), measure); },
     async batch(revision, requests) {
-      const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original");
+      const originals = Array.isArray(requests) && requests.every(query => query?.kind === "original" || query?.kind === "region");
       const navigation = Array.isArray(requests) && requests.every(query =>
         query?.kind === "icon" && (query.type === "item-group" || query.category === "item-group"));
       return library.batch(await resolver.open(revision, originals ? "originals" : navigation ? "cached" : "definitions"), requests);

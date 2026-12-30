@@ -1,10 +1,15 @@
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
-import {readFile} from "node:fs/promises";
+import {execFileSync} from "node:child_process";
+import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {dirname, join} from "node:path";
+import {parse} from "yaml";
 import {test} from "node:test";
 import {gzipSync, gunzipSync} from "node:zlib";
-import {normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
-import {checkContext, checkTag, finalize, nextStep, publish} from "../ci/publish.mjs";
+import {inspect, normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
+import {checkCandidate, checkPromotionContext, finalize, nextStep, publish} from "../ci/publish.mjs";
+import {nextBetaVersion, parseStableVersion, repackLibraryTarball} from "../ci/promote.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
   "asset-library": {name: "@solarcloud7/clusterio-asset-library", file: "asset-library.tgz", integrity: "sha512-first", shasum: "hash"},
@@ -63,45 +68,71 @@ test("only the single public library with exact files and dependencies qualifies
 });
 
 const context = {
-  GITHUB_REPOSITORY: "solarcloud7/clusterio-asset-library", GITHUB_EVENT_NAME: "push", GITHUB_REF_TYPE: "tag",
-  GITHUB_REF: "refs/tags/" + tag, GITHUB_SHA: "a".repeat(40), GITHUB_REF_NAME: tag,
+  GITHUB_REPOSITORY: "solarcloud7/clusterio-asset-library", GITHUB_EVENT_NAME: "workflow_dispatch",
+  GITHUB_REF: "refs/heads/main", GITHUB_SHA: "a".repeat(40),
 };
-const event = {created: true, deleted: false, forced: false, ref: context.GITHUB_REF};
 
-test("only new upstream tag pushes can reach either write step", () => {
-  assert.equal(checkContext(context, event), tag);
-  for (const patch of [{GITHUB_EVENT_NAME: "pull_request"}, {GITHUB_EVENT_NAME: "workflow_dispatch"},
-    {GITHUB_EVENT_NAME: "workflow_run"}, {GITHUB_REPOSITORY: "fork/repo"}, {GITHUB_REF_TYPE: "branch"},
-    {GITHUB_REF: "refs/heads/" + tag}, {GITHUB_REF_NAME: "v2.0.0"}]) {
-    assert.throws(() => checkContext({...context, ...patch}, event));
+test("only main dispatch can promote the tested artifact through both approvals", async () => {
+  const [ci, workflow] = await Promise.all(["ci", "publish"].map(async name =>
+    parse(await readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8"))));
+  const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
+  assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
+  assert.deepEqual(Object.keys(workflow.on), ["workflow_dispatch"]);
+  const {jobs} = workflow;
+  assert.equal(jobs.checks.uses, "./.github/workflows/ci.yml");
+  assert.equal(jobs.checks.if, `github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`);
+  assert.equal(jobs["plan-promotion"].needs, "checks");
+  const steps = ci.jobs.package.steps;
+  const tested = steps.findIndex(step => step.run === "pnpm run test:package");
+  assert.ok(tested >= 0 && steps.findIndex(step => step.id === "archive") > tested);
+  const expression = value => "$" + "{{ " + value + " }}";
+  assert.equal(ci.on.workflow_call.outputs.artifact_id.value, expression("jobs.package.outputs.artifact_id"));
+  assert.equal(ci.jobs.package.outputs.artifact_id, expression("steps.archive.outputs.artifact-id"));
+
+  for (const file of [ci, workflow]) {
+    assert.deepEqual(file.permissions, {contents: "read"});
+    for (const job of Object.values(file.jobs)) {
+      for (const step of job.steps ?? []) if (step.uses) assert.match(step.uses, /@[a-f0-9]{40}$/);
+    }
   }
-  for (const patch of [{created: false}, {forced: true}, {deleted: true}, {ref: "refs/heads/main"}]) {
-    assert.throws(() => checkContext(context, {...event, ...patch}));
+  for (const job of [...Object.values(ci.jobs), jobs.checks, jobs["plan-promotion"]]) {
+    assert.deepEqual(job.permissions ?? ci.permissions, {contents: "read"});
+  }
+  assert.equal(Object.keys(jobs).length, 8);
+  const artifact = job => job.steps.find(step => step.uses?.startsWith("actions/download-artifact@")).with["artifact-ids"];
+  for (const channel of ["beta", "production"]) {
+    const gate = jobs["approve-" + channel], npm = jobs["publish-" + channel], github = jobs["release-" + channel];
+    assert.equal(gate.environment, "approve-" + channel);
+    assert.equal(gate.permissions, undefined);
+    assert.deepEqual(gate.needs, channel === "beta" ? "plan-promotion" : ["plan-promotion", "release-beta"]);
+    for (const job of [gate, npm, github]) {
+      assert.equal(job.if, undefined);
+      assert.equal(job["continue-on-error"], undefined);
+    }
+    assert.deepEqual(npm.needs, ["checks", "plan-promotion", "approve-" + channel]);
+    assert.equal(npm.environment, "npm-publish");
+    assert.deepEqual(npm.permissions, {contents: "read", "id-token": "write"});
+    assert.equal(artifact(npm), expression("needs.checks.outputs.artifact_id"));
+    assert.deepEqual(github.needs, ["plan-promotion", "publish-" + channel]);
+    assert.deepEqual(github.permissions, {contents: "write"});
+    assert.equal(artifact(github), expression("needs.publish-" + channel + ".outputs.artifact_id"));
   }
 });
 
-test("release workflow grants OIDC only after shared tag CI and consumes its artifact", async () => {
-  const [ci, workflow] = await Promise.all(["ci", "publish"].map(name =>
-    readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8")));
-  assert.match(workflow, /^on:\s+push:\s+tags:.*\n\s*permissions:/m);
-  const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
-  assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
-  assert.ok(workflow.includes(`github.repository == '${context.GITHUB_REPOSITORY}'`));
-  assert.doesNotMatch(ci, /id-token|contents: write|npm publish/);
-  assert.match(ci, /git merge-base --is-ancestor/);
-  assert.match(ci, /pnpm run test:package/);
-  assert.match(workflow, /uses: \.\/\.github\/workflows\/ci.yml/);
-  assert.match(workflow, /artifact-ids: .*needs.checks.outputs.artifact_id/);
-  const [checks, privileged] = workflow.split("\n  publish:\n");
-  const [npm, github] = privileged.split("\n  release:\n");
-  assert.doesNotMatch(checks + github, /id-token:/);
-  assert.match(npm, /needs: checks/);
-  assert.match(npm, /id-token: write/);
-  assert.doesNotMatch(npm, /contents: write/);
-  assert.match(github, /needs: \[checks, publish\]/);
-  assert.match(github, /contents: write/);
-  for (const [, action] of (ci + workflow).matchAll(/uses: (?!\.\/)(\S+)/g)) {
-    assert.match(action, /@[a-f0-9]{40}$/);
+test("promotion helpers validate versions, increment betas, and require main workflow_dispatch", () => {
+  assert.equal(parseStableVersion("0.10.2"), "0.10.2");
+  assert.equal(parseStableVersion("v0.10.2"), "0.10.2");
+  for (const bad of ["0.10.2-beta.1", "latest", "1.2", ""]) assert.throws(() => parseStableVersion(bad));
+  assert.equal(nextBetaVersion("0.10.2", [], []), "0.10.2-beta.1");
+  assert.equal(nextBetaVersion("0.10.2", ["0.10.2-beta.1"], ["v0.10.2-beta.3"]), "0.10.2-beta.4");
+  assert.equal(checkPromotionContext(context, "v0.10.2-beta.1"), "v0.10.2-beta.1");
+  for (const patch of [
+    {GITHUB_EVENT_NAME: "push"}, {GITHUB_EVENT_NAME: "pull_request"}, {GITHUB_EVENT_NAME: "workflow_run"},
+    {GITHUB_REF: "refs/tags/" + tag},
+    {GITHUB_REF: "refs/heads/feature"},
+    {GITHUB_REPOSITORY: "fork/repo"},
+  ]) {
+    assert.throws(() => checkPromotionContext({...context, ...patch}, "v0.10.2-beta.1"));
   }
 });
 
@@ -159,24 +190,50 @@ test("a lost npm response or a late registry update never triggers a second publ
   assert.equal(attempts, 3);
 });
 
-test("tag and main history checks reject moved tags, deleted tags and unrelated commits", async () => {
-  const object = "b".repeat(40);
-  const check = ({head = context.GITHUB_SHA, commit = head, ancestor = true, local = object, remote = object}) =>
-    checkTag(tag, {...context, TAG_OBJECT: object}, (...args) => {
+test("a promotion checks main history and refuses an existing tag on another commit", () => {
+  const check = ({head = context.GITHUB_SHA, existing, ancestor = true}) =>
+    checkCandidate(tag, context, (...args) => {
       const command = args.join(" ");
       if (command === "rev-parse HEAD") return head;
-      if (command === "rev-parse --verify refs/tags/" + tag + "^{commit}") return commit;
-      if (command === "rev-parse --verify refs/tags/" + tag) return local;
+      if (command === "tag --list " + tag) return existing ? tag : "";
+      if (command === "rev-parse --verify refs/tags/" + tag + "^{commit}") return existing;
       assert.equal(command, "merge-base --is-ancestor " + context.GITHUB_SHA + " origin/main");
       assert.ok(ancestor);
-    }, async path => {
-      assert.equal(path, "git/ref/tags/" + tag);
-      if (!remote) throw Error("404");
-      return {object: {sha: remote}};
     });
-  await check({});
-  for (const change of [{head: "moved"}, {commit: "wrong"}, {ancestor: false}, {local: "changed"},
-    {remote: "changed"}, {remote: null}]) await assert.rejects(check(change));
+  check({});
+  check({existing: context.GITHUB_SHA});
+  for (const change of [{head: "moved"}, {existing: "other"}, {ancestor: false}]) assert.throws(() => check(change));
+});
+
+test("beta and production repack the same tested files and reject a mismatched manifest", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "test-promotion-"));
+  t.after(() => rm(dir, {recursive: true, force: true}));
+  const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
+  const paths = [...pkg.files, "package.json"].map(path => "package/" + path);
+  for (const path of paths) {
+    await mkdir(dirname(join(dir, path)), {recursive: true});
+    await writeFile(join(dir, path), path === "package/package.json" ? JSON.stringify(pkg) : path);
+  }
+  execFileSync("tar", ["-czf", join(dir, "asset-library.tgz"), "-C", dir, ...paths]);
+  const manifest = await inspect(dir, "v" + pkg.version);
+  await writeFile(join(dir, "release.json"), JSON.stringify(manifest));
+  for (const version of ["1.2.3-beta.1", "1.2.3"]) {
+    const out = join(dir, version);
+    const promoted = await repackLibraryTarball(dir, "v" + version, out);
+    assert.equal(promoted.version, version);
+    assert.equal((await readFile(join(out, "asset-library.tgz"))).readUInt32LE(4), 0);
+    assert.deepEqual(await repackLibraryTarball(dir, "v" + version, out), promoted);
+    await mkdir(join(out, "unpacked"));
+    execFileSync("tar", ["-xzf", join(out, "asset-library.tgz"), "-C", join(out, "unpacked")]);
+    for (const path of paths) {
+      const content = await readFile(join(out, "unpacked", path), "utf8");
+      if (path === "package/package.json") assert.deepEqual(JSON.parse(content), {...pkg, version});
+      else assert.equal(content, path);
+    }
+  }
+  manifest.packages["asset-library"].integrity = "wrong";
+  await writeFile(join(dir, "release.json"), JSON.stringify(manifest));
+  await assert.rejects(repackLibraryTarball(dir, tag, join(dir, "invalid")), /metadata does not match/);
 });
 
 test("a partial GitHub release resumes from the matching draft and verified tarball", async () => {

@@ -5,6 +5,24 @@ import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 const sprite = options => ({filename: "a.png", size: 8, ...options});
 const visual = options => ({type: "mining-drill", graphics_set: {working_visualisations: [{always_draw: true, animation: sprite(), ...options}]}});
 
+test("only a known absence of a recipe hides recipe-colored visuals on an idle machine", () => {
+  const prototype = {type: "assembling-machine", name: "modded-processor", graphics_set: {
+    animation: sprite(), working_visualisations: [
+      {always_draw: true, apply_recipe_tint: "primary", animation: {layers: [sprite(), sprite()]}},
+      {always_draw: true, apply_recipe_tint: "none", apply_tint: "status", animation: sprite()},
+    ],
+  }};
+  const idle = machinePicture(prototype, {active: false});
+  assert.deepEqual(idle.gaps, []);
+  assert.deepEqual(idle.layers.map(l => l.recipeTint), [undefined, "primary", "primary", undefined]);
+  assert.deepEqual(machinePicture(prototype, {active: false, recipeAssigned: true}), idle);
+  const empty = machinePicture(prototype, {recipeAssigned: false});
+  assert.deepEqual(empty.gaps, []);
+  assert.deepEqual(empty.layers, [idle.layers[0], idle.layers[3]]);
+  assert.deepEqual(empty.excluded, [{path: "graphics_set.working_visualisations[0]", reason: "no-recipe"}]);
+  assert.deepEqual(machinePicture(prototype, {recipeAssigned: "false"}).gaps, [{path: "recipeAssigned", reason: "invalid-flag"}]);
+});
+
 test("a documented \"none\" is a value like any other", () => {
   const {layers: [layer], gaps} = machinePicture(visual({effect: "none", apply_recipe_tint: "none", apply_tint: "status"}));
   assert.deepEqual(gaps, []);

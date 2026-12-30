@@ -83,6 +83,14 @@ test("wire contract covers pending, ready, partial, original and layered respons
   assert.equal(results[1].layers.length, 3);
   assert.ok(results[2].image.original);
   assert.equal(results[3].gaps.length, 1);
+  const region = {kind: "region", path: strip, sha256: results[2].image.sha256,
+    region: {left: 0, top: 0, width: 1, height: 1}};
+  valid("batch", [region]);
+  const pieces = await request("revisions/" + ready.revision + "/batch", [region]);
+  valid("results", pieces);
+  assert.equal(pieces[0].layers[0].image.width, 1);
+  assert.equal(validate("declarations")({required: [region]}), false);
+  await assert.rejects(service.declare("renderer", {required: [region]}), /kind/);
   assert.equal(validate("batch")([{kind: "icon", category: "item"}]), false);
   assert.equal(validate("batch")([{...item, type: "item"}]), false);
   for (const query of [{...item, capped: 64}, {...item, capped: null}, {...signal, capped: true},

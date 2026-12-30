@@ -130,9 +130,9 @@ export async function saveTested(workspace, tag) {
   await writeFile(join(releaseDir, "release.json"), JSON.stringify(release, null, 2) + "\n");
 }
 
-export async function verifyRelease(tag) {
-  const saved = JSON.parse(await readFile(join(releaseDir, "release.json"), "utf8"));
-  const release = await inspect(releaseDir, tag);
+export async function verifyRelease(tag, directory = releaseDir) {
+  const saved = JSON.parse(await readFile(join(directory, "release.json"), "utf8"));
+  const release = await inspect(directory, tag ?? saved.tag);
   assert.deepEqual(release, saved, "Release metadata does not match the tested archives");
   return release;
 }

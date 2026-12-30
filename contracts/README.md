@@ -29,7 +29,7 @@ Request and Answer name a definition in the schema. Path values follow the same 
 | GET | `sources/{id}/originals/{sha256}?path=…&size=…` | — | PNG | Freshly verified original PNG from that manifest |
 | PUT | `applications/{name}` | `declarations` | `application` | Install requirements |
 | DELETE | `applications/{name}` | — | `application` | Withdraw requirements |
-| POST | `revisions/{revision}/batch` | `batch` | `results` | One to 256 asset requests, results in request order |
+| POST | `revisions/{revision}/batch` | `batch` | `results` | One to 256 originals, icons, sprites or [pinned regions](../packages/asset-library/README.md#preparing-selected-rectangles), in request order |
 | POST | `revisions/{revision}/rail-profile` | — | `railProfile` | [Ground rail bodies](../docs/service.md#ground-rail-evidence). The first request can run a private measurement. No body is needed |
 | POST | `revisions/{revision}/icon-menu` | `iconCategories` | `iconMenu` | Ordered groups, subgroups and prototype references for up to 256 categories. `?capped=true` checks artwork at the controller limits. No rendering or game launch |
 | GET | `revisions/{revision}/icons/{category}` | — | `icons` | Names, types, input identities and gaps without rendering. `?capped=true` plans each icon at its limited size |

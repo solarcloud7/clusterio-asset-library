@@ -6,7 +6,7 @@ import {isDeepStrictEqual} from "node:util";
 import {accept, describe, passing} from "../refusal.js";
 import {check, digest, identity, maxTexture, readRecord, skip, stamp, writeRecord} from "../storage/store.js";
 import {exact, program} from "./paths.js";
-import {forEachLimit, once} from "../concurrency.js";
+import {forEachLimit, limitConcurrency, once} from "../concurrency.js";
 
 // This batch has no staging files. Only the immutable manifest is published.
 // The operator must exclude writers while the client is verified and running.
@@ -119,13 +119,20 @@ export function clients(store, {clientRoot, immutableClients = false, settleMs =
     await save();
   }
 
+  // Serialize replacements of clients.json. A selection can see a new client during
+  // its first save, but only a failed write needs a retry.
+  const writeList = limitConcurrency(1);
   let unsaved = false, savedAt = 0;
-  async function save() {
-    unsaved = true;
-    savedAt = Date.now();
-    await writeRecord(registry, list().filter(row => row.id !== row.manifest));
+  const save = () => writeList(async () => {
     unsaved = false;
-  }
+    try {
+      await writeRecord(registry, list().filter(row => row.id !== row.manifest));
+    } catch (error) {
+      unsaved = true;
+      savedAt = Date.now();
+      throw error;
+    }
+  });
   // The list is only needed after a restart, so a failure stops nothing. The next look tries again and logs nothing new.
   async function saveList() {
     const again = unsaved;

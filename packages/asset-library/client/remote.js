@@ -27,7 +27,7 @@ function unavailable({phase, missing, error}) {
   return conflict("Asset selection unavailable", "SELECTION_UNAVAILABLE", {phase, reason, missing});
 }
 
-function isAnswer(row, revision, {kind, type, name, path, state}) {
+function isAnswer(row, revision, {kind, type, name, path, state, region, sha256, size = region}) {
   if (row?.revision !== revision || row.kind !== kind || !Array.isArray(row.gaps)
     || !Array.isArray(row.layers)) return false;
   if (state?.columns1 && (!isDeepStrictEqual(row.state, state) || row.layers.length &&
@@ -35,6 +35,13 @@ function isAnswer(row, revision, {kind, type, name, path, state}) {
     return false;
   }
   if (kind === "original") return !row.image || row.image.original === path;
+  if (kind === "region") {
+    if (row.image || row.gaps.length) return !row.image && !row.layers.length;
+    const [layer] = row.layers;
+    return row.layers.length === 1 && layer?.source?.path === path && layer.source.sha256 === sha256
+      && isDeepStrictEqual(layer.region, region) && layer.image?.width === size.width && layer.image.height === size.height
+      && (!layer.image.original || layer.image.original === path && layer.image.sha256 === sha256);
+  }
   // A missing prototype has no name to compare. It cannot have artwork either.
   if (row.name === undefined) return !row.image && !row.layers.length && row.gaps.length > 0;
   return row.name === name && (type === undefined || row.type === type);
@@ -92,7 +99,8 @@ function pinned(io, info, current, report, options) {
             && (!row.image || row.image.width === row.image.height && row.image.width <= limit));
         }
         output.push({...row, image: io.image(selection, row.image, row.kind === "original" ? "original" : "enhanced"),
-          layers: row.layers.map(layer => ({...layer, image: io.image(selection, layer.image, "enhanced")}))});
+          layers: row.layers.map(layer => ({...layer, image: io.image(selection, layer.image,
+            row.kind === "region" && layer.image.original ? "original" : "enhanced")}))});
       }
     }
     return output;

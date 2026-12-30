@@ -180,6 +180,34 @@ test("pumps and valves have a body for each direction, and name the fluid they l
   assert.deepEqual(draw(window, "open").gaps.map(({path}) => path), ["pictures.window_background", "pictures.gas_flow"]);
 });
 
+test("an observed empty tank places its window behind the body in either orientation", () => {
+  const pictures = {...tank.pictures, window_background: art("glass", {scale: 0.5, shift: [-0.25, 0]}),
+    fluid_background: art("liquid"), flow_sprite: art("flow"), gas_flow: art("gas")};
+  const custom = {...tank, name: "reservoir", pictures, window_bounding_box: [[0, 0.25], [1, 1.25]]};
+  for (const direction of [0, 4]) {
+    const picture = draw(custom, ["connected", "open"], {direction, fluidEmpty: true, pixelsPerTile: 32});
+    assert.deepEqual(picture.gaps, []);
+    assert.deepEqual(files(picture), ["glass", "tank", direction ? "cover-south" : "cover-east"]);
+    const {shift, x, y, width, height} = picture.layers[0];
+    assert.deepEqual([shift, x, y, width, height], [[0.25, 0.75], 0, 16, 16, 16]);
+    assert.deepEqual(picture.excluded.filter(item => item.reason === "fluid").map(item => item.path),
+      ["pictures.fluid_background", "pictures.flow_sprite", "pictures.gas_flow"]);
+    assert.deepEqual(unmentioned(custom, picture), []);
+  }
+  for (const fluidEmpty of [false, undefined]) {
+    const picture = draw(custom, "open", {fluidEmpty});
+    assert.equal(picture.gaps.length, 4);
+    assert.ok(picture.gaps.every(g => g.reason === "unsupported-fluid"));
+    assert.ok(!files(picture).includes("glass"));
+  }
+  assert.deepEqual(draw(custom, "open", {fluidEmpty: "true"}).gaps, [{path: "fluidEmpty", reason: "invalid-flag"}]);
+  for (const window_bounding_box of [undefined, [[0, 0]], [[0, 1], [1, 0]], [[0, 0], [1, NaN]]]) {
+    const picture = draw({...custom, window_bounding_box}, "open", {fluidEmpty: true});
+    assert.deepEqual(picture.gaps, [{path: "pictures.window_background", reason: "invalid-geometry"}]);
+    assert.ok(files(picture).includes("tank"));
+  }
+});
+
 test("a connected plasma inlet adds its part, and an open one doesn't", () => {
   const entry = name => ({sprite: art(name), working_light: art("light")});
   const generator = {type: "fusion-generator", input_fluid_box: {pipe_connections: [{direction: 8, position: [-1, 2]}, {direction: 8, position: [1, 2]}, {direction: 0, position: [0, -2]}]},

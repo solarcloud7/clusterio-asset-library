@@ -36,7 +36,7 @@ The drawing illustrates a definition with a shared frame and different tints. A 
 |---|---|
 | Original | Verified source identity. The service can return the PNG without a decode. |
 | Crop | Source digest and rectangle. Placement and pack labels stay outside the crop key. |
-| Resize | Source digest, source rectangle and target side. A resize can read directly from the original. |
+| Resize | Source digest, source rectangle, output width and height, and sampling method. A resize can read directly from the original. |
 | Tint | Frame digest, tint and how it is applied. Sprite channels are rounded independently. Icon compositing accounts for alpha. |
 | Composite | Canvas size and ordered inputs with their offsets and tints. |
 | Visual digest | Finished image identity and the visible-pixel digest version. Dimensions count. RGB hidden by zero alpha does not. |

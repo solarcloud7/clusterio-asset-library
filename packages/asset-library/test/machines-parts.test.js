@@ -163,6 +163,7 @@ const reasons = {
   icon: [{icon: "a.png"}], ignored: set({animation: {layers: [sprite()], filename: "b.png"}}), interface: [{radius_visualisation_picture: sprite()}],
   "light-source": drawn({light: {picture: sprite()}}),
   modules: beacon({slots: [[{pictures: sprite()}]]}), "named-visual": drawn({enabled_by_name: true, name: "x"}), night: silo({base_night_sprite: sprite()}),
+  "no-recipe": [...drawn({apply_recipe_tint: "primary"}), {recipeAssigned: false}],
   orientation: [{graphics_set_flipped: {animation: sprite()}}], reflection: [{water_reflection: sprite()}],
   state: set({states: [{name: "x"}, {name: "y"}], working_visualisations: [{always_draw: true, draw_in_states: ["y"], animation: sprite()}]}),
   transition: drawn({animated_shift: true, enabled_in_animated_shift_during_waypoint_stop: false}),

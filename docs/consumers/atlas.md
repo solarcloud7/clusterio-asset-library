@@ -2,15 +2,19 @@
 
 [Consumer guides](README.md) · [Atlas adapter](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/graphics.mjs) · [Atlas contract](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/docs/graphics-contract.md)
 
-The linked Atlas adapter uses the Asset Library during the **offline sprite build**. It generates sheets and placement data so the viewer can draw without a Factorio installation. The service also offers a [direct reader](service.md#atlas).
+Atlas supplies world state and draws the map. The Asset Library interprets Factorio artwork, selects layers and shares reusable image preparation. Atlas can run shared selectors locally with verified resources. The service also offers a [direct reader](service.md#atlas).
+
+The [terrain artwork guide](atlas/terrain.md) covers verified regions and the proposed rules for selecting transition layers from supplied material and neighbor facts.
 
 ## One texture reader, two kinds of output
+
+This diagram describes the **offline sprite build in the linked adapter revision**. Its local crops and frame choices explain that implementation. For supported families, use the shared selectors below. Keep the existing path until the replacement passes the same visual checks.
 
 ```mermaid
 flowchart TD
   R["Verified game directories or mod ZIPs"] --> S["AssetLibrary.openSources → getTexture → toPNG"]
   S --> M["Atlas crops the 64 × 64 Spidertron marker"]
-  S --> W["Atlas selects world frames, layers and directions"]
+  S --> W["Existing offline adapter selects world frames"]
   C["Optional catalog for this pack"] --> B["openCatalog → snapshot → getIcon → toRGBA"]
   M --> V{"Current binding and exact marker pixels?"}
   B --> V
@@ -22,17 +26,18 @@ flowchart TD
   W --> A
 ```
 
-| Case | What the Asset Library handles | What Atlas decides |
+| Case | Asset Library responsibility | Atlas responsibility |
 | --- | --- | --- |
 | Spidertron marker | Return the original strip as PNG and the optional marker as RGBA | Crop the leading square, add a transparent pixel on all sides, anchor at (33, 33) and keep the existing mover key |
-| Animated machine | Return all pixels from the prototype’s texture | Select the frame rectangle, orientation, shifts, masks and shadows |
-| Ground and elevated rails | Read each referenced layer from the same roots | Determine connectivity and draw each layer in the right order relative to vehicles |
+| Animated machine | Interpret the prototype and select supported frames, layers and placement | Supply observed direction, activity and connections, then draw the selected layers |
+| Ground and elevated rails | Apply shared variation and geometry rules for supported parts | Determine connectivity and vehicle positions, then apply the drawing order |
+| [Terrain artwork](atlas/terrain.md) | Prepare verified source regions. Transition layer selection is proposed. | Supply the pack revision, material, variation and observed neighbors, then place and draw the layers |
 
 The shared resolver also supports versioned mod ZIPs. The native sprite build uses extracted directories under the operator’s art root. Runtime artwork comparisons read verified mod archives. That keeps source selection in one place and lets each renderer reuse path validation.
 
 ## Where the handoff happens
 
-| Atlas tool | Shared work | Why Atlas keeps the rest |
+| Atlas tool in the linked revision | Shared work | What that adapter still does locally |
 | --- | --- | --- |
 | [Game art extraction](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/extract-game-art.mjs) | The library reads the selected module directories after extraction. | Atlas selects the client volume and the subset needed by its prototype dump. A filename cannot establish the pack version. |
 | [Runtime comparisons](https://github.com/solarcloud7/clusterio-atlas/blob/4fad942433c06a5b0d5754c35ba3f797e349268b/tools/sprites/workflow/runtime-art.mjs) | One source resolver reads the selected versioned ZIPs. | Atlas associates the archive list with the captured pack and compares rendered layers. |
@@ -43,14 +48,15 @@ Omit the optional catalog binding to use the local Spidertron crop. If original 
 
 ## Belts and pipes
 
-The library names the pictures. Atlas knows where a belt is and what is next to it, so it chooses the name.
+Atlas supplies the position and observed neighbors. The library's local rules select the belt parts and pipe picture. Atlas draws the returned parts in order.
 
 ```mermaid
 flowchart LR
   G["Belt definition and original sheet"] --> L["Asset Library<br/>names each direction, curve and end"]
   L -->|"once for each pack"| T["Table and unchanged sheet"]
-  T --> A["Atlas<br/>direction, neighbours, tick"]
-  A --> D["Any number of belts drawn from one sheet"]
+  T --> S["Shared selector running in Atlas"]
+  A["Atlas<br/>direction, neighbours, tick"] --> S
+  S --> D["Any number of belts drawn from one sheet"]
 ```
 
 ```js

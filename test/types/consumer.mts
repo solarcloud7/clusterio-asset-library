@@ -224,6 +224,9 @@ export async function besidePipe(prototype: Record<string, unknown>, state: Conn
   await snapshot.getMachines([{name: "storage-tank"}]);
   if (gaps.some(({reason}) => reason === "unknown-connection")) return;
   const png: Buffer = await layers[0].image.toPNG();
+  const pieces = await snapshot.batch(layers.map(({source, region}) =>
+    ({kind: "region", path: source.path, sha256: source.sha256, region})));
+  if (!pieces[0].gaps.length) await pieces[0].layers[0].image.toPNG();
   const parts: MapPart[] = [...layers.map(layer => ({x: 1, y: 2, layer})), {x: 1, y: 4, layer: {renderLayer: "object"}}];
   // @ts-expect-error The position belongs to the part, not to the layer.
   parts.push({layer: layers[0]});

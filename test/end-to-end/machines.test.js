@@ -14,13 +14,18 @@ const pixels = image([1, 2, 10, 20, 30, 40]);
 const covers = Object.fromEntries(["north", "east", "south", "west"].map((side, i) => [side, {filename: sheet, size: 1, x: i + 2}]));
 const tank = extra => ({type: "storage-tank", pictures: {picture: {sheets: [{filename: sheet, size: 1, frames: 2}]}}, fluid_box: {pipe_covers: covers, ...extra,
   pipe_connections: [{direction: 0, position: [-1, -1]}, {direction: 4, position: [1, 1]}]}});
-const tanks = {tank: tank(), lost: tank({pipe_covers: {...covers, north: {filename: "__base__/gone.png", size: 1}}}),
+const tanks = {tank: tank(), reservoir: {...tank(), window_bounding_box: [[0, 0], [1, 1]],
+  pictures: {...tank().pictures, window_background: {filename: sheet, size: 1, x: 3}, flow_sprite: {filename: sheet, size: 1, x: 4}}},
+  lost: tank({pipe_covers: {...covers, north: {filename: "__base__/gone.png", size: 1}}}),
   beyond: tank({pipe_covers: {...covers, north: {filename: sheet, size: 1, x: 6}}})};
 
 async function setup(t) {
   const f = await scenario(t);
   await writeFile(join(f.client, "data/base/tank.png"), pixels);
-  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), "storage-tank": tanks})});
+  const mixer = {type: "assembling-machine", graphics_set: {animation: {filename: sheet, size: 1},
+    working_visualisations: [{always_draw: true, apply_recipe_tint: "secondary", animation: {filename: sheet, size: 1, x: 1}}]}};
+  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd,
+    {...prototypes(), "storage-tank": tanks, "assembling-machine": {mixer}})});
   const http = await listen(service, {readToken: "read"}), client = AssetLibrary.connectService({url: http.url, token: "read"});
   t.after(async () => { await client.close(); await http.close(); await service.close(); });
   await service.importInstallation(f.registration);
@@ -33,12 +38,27 @@ const redAt = async (picture, {left, top}) => (await picture.toRGBA())[(top * pi
 const key = i => "fluid_box.pipe_connections[" + i + "]";
 const query = (name, options) => ({type: "storage-tank", name, options});
 
+test("one snapshot distinguishes no recipe from an assigned or unknown recipe without preparing images", async t => {
+  const {service, snapshot} = await setup(t);
+  const answers = await snapshot.getMachines([false, true, undefined].map(recipeAssigned =>
+    ({type: "assembling-machine", name: "mixer", options: {recipeAssigned}})));
+  assert.deepEqual(answers.flatMap(row => row.gaps), []);
+  assert.deepEqual(answers.map(row => row.layers.map(l => l.recipeTint)), [
+    [undefined], [undefined, "secondary"], [undefined, "secondary"],
+  ]);
+  assert.deepEqual(answers[0].excluded, [{path: "graphics_set.working_visualisations[0]", reason: "no-recipe"}]);
+  const {decodes, crops, encodes} = service.stats().processing;
+  assert.deepEqual([decodes, crops, encodes], [0, 0, 0]);
+});
+
 test("the service gives the same answers as the library offline, with the pixels of each layer", async t => {
   const {service, snapshot} = await setup(t), queries = [];
   for (const direction of [0, 4, 8, 12]) for (const first of ["connected", "open", undefined]) {
     queries.push(query("tank", {direction, roles: ["body"], connections: {...first && {[key(0)]: first}, [key(1)]: "open"}}));
   }
   queries.push(query("tank"), query("tank", {flipped: true, connections: {}}), query("tank", {side: 4}));
+  const connections = {[key(0)]: "connected", [key(1)]: "connected"};
+  for (const fluidEmpty of [true, false, undefined]) queries.push(query("reservoir", {direction: 4, connections, fluidEmpty}));
   const answers = await snapshot.getMachines(queries);
   for (const [i, {type, name, layers, ...picture}] of answers.entries()) {
     const offline = JSON.parse(JSON.stringify(machinePicture(tanks[name], queries[i].options)));
@@ -48,6 +68,10 @@ test("the service gives the same answers as the library offline, with the pixels
   const {layers} = answers[4], found = await Promise.all(layers.map(({image, region}) => redAt(image, region)));
   assert.deepEqual(found, [20, 2, 30]);
   assert.deepEqual(await layers[0].image.toPNG(), pixels, "The sheet is the game's own file");
+  const reservoirs = answers.slice(-3);
+  assert.deepEqual(reservoirs.map(a => a.gaps.length), [0, 2, 2]);
+  assert.deepEqual(reservoirs.map(a => a.layers.map(l => l.region.left)), [[3, 1], [1], [1]]);
+  assert.deepEqual(await Promise.all(reservoirs[0].layers.map(({image, region}) => redAt(image, region))), [20, 2]);
   const {decodes, crops, encodes} = service.stats().processing;
   assert.deepEqual([decodes, crops, encodes], [0, 0, 0]);
 });

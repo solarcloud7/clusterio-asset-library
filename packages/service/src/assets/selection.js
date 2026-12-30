@@ -1,6 +1,6 @@
 import {artwork, iconLimit, layoutIcon, maxIconSide, texturePath} from "@solarcloud7/clusterio-asset-library/offline";
 import {Refusal, accept} from "../refusal.js";
-import {check} from "../storage/store.js";
+import {check, isDigest} from "../storage/store.js";
 import {groundTypes} from "../definitions/rail-ids.js";
 import {coverageStates, railway, spriteLayers} from "./sprites.js";
 
@@ -28,12 +28,23 @@ export function validateBatch(queries) {
 }
 
 export function validateQuery(query, family = false) {
-  accept(query && ["icon", "sprite", "original"].includes(query.kind), "Invalid asset kind");
+  const regionRequest = !family && query?.kind === "region";
+  accept(query && (regionRequest || ["icon", "sprite", "original"].includes(query.kind)), "Invalid asset kind");
   accept(query.capped === undefined || query.kind === "icon" && typeof query.capped === "boolean", "Invalid icon size limit");
   accept(query.native === undefined || query.kind === "icon" && query.native === true && !query.capped, "Invalid native icon request");
-  if (query.kind === "original") {
+  if (query.kind === "original" || regionRequest) {
     accept(typeof query.path === "string", "Invalid texture path");
     try { texturePath(query.path); } catch (error) { throw new Refusal(error.message); }
+    if (regionRequest) {
+      const {region, size} = query;
+      accept(isDigest(query.sha256) && Object.keys(query).every(k => ["kind", "path", "sha256", "region", "size"].includes(k)),
+        "Expected a pinned original and a region");
+      accept(region && Object.keys(region).length === 4 &&
+        [region.left, region.top, region.width, region.height].every(Number.isSafeInteger) &&
+        region.left >= 0 && region.top >= 0 && region.width > 0 && region.height > 0, "Invalid region");
+      accept(size === undefined || size && Object.keys(size).length === 2 && ["width", "height"].every(
+        k => Number.isSafeInteger(size[k]) && size[k] > 0 && size[k] <= region[k]), "Invalid reduction size");
+    }
     return;
   }
   accept((query.type === undefined && validName(query.category)) ||
@@ -137,7 +148,12 @@ export function planAsset(pack, query, match) {
     layers.push({role, order: order++, path, entry, ...transform});
   }
   try {
-    if (kind === "original") {
+    if (kind === "region") {
+      const entry = sourceFile(pack, query.path);
+      check(entry.sha256 === query.sha256, "Original identity mismatch");
+      checkRegion(entry, query.region);
+      layers.push({role: kind, order, path: query.path, entry, region: query.region, target: query.size, tint: [1, 1, 1, 1]});
+    } else if (kind === "original") {
       const entry = sourceFile(pack, query.path);
       add("original", query.path, {region: {left: 0, top: 0, ...entry.png}});
     } else {

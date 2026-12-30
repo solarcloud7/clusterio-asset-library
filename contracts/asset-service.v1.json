@@ -278,11 +278,30 @@
         "selections": {"type": "array", "minItems": 1, "items": {"$ref": "#/definitions/label"}}
       }
     },
+    "regionRequest": {
+      "type": "object", "required": ["kind", "path", "sha256", "region"], "additionalProperties": false,
+      "properties": {
+        "kind": {"const": "region"},
+        "path": {"$ref": "#/definitions/texturePath"},
+        "sha256": {"$ref": "#/definitions/digest"},
+        "region": {
+          "type": "object", "required": ["left", "top", "width", "height"], "additionalProperties": false,
+          "properties": {
+            "left": {"$ref": "#/definitions/count"}, "top": {"$ref": "#/definitions/count"},
+            "width": {"$ref": "#/definitions/positive"}, "height": {"$ref": "#/definitions/positive"}
+          }
+        },
+        "size": {
+          "type": "object", "required": ["width", "height"], "additionalProperties": false,
+          "properties": {"width": {"$ref": "#/definitions/positive"}, "height": {"$ref": "#/definitions/positive"}}
+        }
+      }
+    },
     "batch": {
       "type": "array", "minItems": 1, "maxItems": 256,
       "items": {
         "type": "object",
-        "allOf": [{"$ref": "#/definitions/requirement"}],
+        "oneOf": [{"$ref": "#/definitions/requirement"}, {"$ref": "#/definitions/regionRequest"}],
         "if": {"properties": {"kind": {"enum": ["sprite", "icon"]}}},
         "then": {"required": ["name"]}
       }
@@ -367,7 +386,7 @@
         "type": "object", "required": ["revision", "kind", "layers", "gaps"],
         "properties": {
           "revision": {"$ref": "#/definitions/digest"},
-          "kind": {"enum": ["original", "icon", "sprite"]},
+          "kind": {"enum": ["original", "icon", "sprite", "region"]},
           "capped": {"type": "boolean"},
           "nativeSize": {"type": "integer", "minimum": 1},
           "native": {"const": true},

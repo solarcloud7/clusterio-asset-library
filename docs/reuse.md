@@ -8,6 +8,17 @@ The [batch planner](../packages/service/src/assets/library.js) groups different 
 
 The image processor keeps recently used decoded pixels within a 64 MiB default cache budget. Active work also needs memory for up to four concurrent jobs, including source sheets that can individually exceed the cache budget. An evicted image can need another decode for a new operation. Completed transformations remain in the persistent cache. The [real-client test](../packages/plugin/test/real-principal.mjs) counts decodes by content for both originals and prepared images using the local Node diagnostics channel `factorio-asset-library.decode`. Its `distinct` and `repeated` counts cover that test run. The service keeps no permanent list of past decodes.
 
+The local diagnostics channel `factorio-asset-library.operation` reports `render`, `hit` and `join` with the operation key, kind and inputs. A render starts work, a hit reuses a verified result, and a join waits for work in progress. Compare these events with the processor's completed encodes. Unchanged whole sheets bypass the processor. Downloads, verification reads and the application's final scene composition are separate costs.
+
+The [Atlas replay](../test/end-to-end/atlas-reuse.mjs) uses saved definitions and PNGs with a fixture in place of the game executable. Run it once per mode with Node 24, using a new private output directory each time.
+
+```sh
+node test/end-to-end/atlas-reuse.mjs centered ANALYSIS STOCK_DUMP MODDED_DUMP .local/centered-run
+node test/end-to-end/atlas-reuse.mjs 32 ANALYSIS STOCK_DUMP MODDED_DUMP .local/32-run
+```
+
+`ANALYSIS` contains the two Atlas machine reports under `0` and `1`, with original PNGs indexed by the SHA-256 of their reference. Both dump arguments name the matching data-raw JSON files. The replay verifies the input digests, starts an isolated service on loopback and reopens its storage in a fresh process. Keep the store, traces and the resulting Atlas manifests and PNGs private.
+
 ## Offline catalog compatibility
 
 The rest of this guide describes the original standalone exporter. Its completed icon cache remains available for local builds.

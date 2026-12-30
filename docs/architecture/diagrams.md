@@ -26,6 +26,7 @@ Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-
 | Subject | Figures |
 |---|---|
 | Readers | [Consumer choices](../images/consumer-choice.svg) · [Icon lookup and ambiguity](../images/icon-selection.svg) |
+| Atlas terrain artwork | [Artwork inputs](../consumers/atlas/terrain.md#artwork-inputs) · [Transition selection](../consumers/atlas/terrain.md#transition-selection) · [Verified regions](../consumers/atlas/terrain.md#verified-regions) |
 | Maps and blueprints | [Atlas marker and texture paths](../consumers/atlas.md#one-texture-reader-two-kinds-of-output) · [Blueprint cover and scene](../images/blueprint-rendering.svg) |
 | Controller consumers | [Sharing a development cluster](../clusterio.md#sharing-a-development-cluster) · [Chat Relay approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Surface Export destination](../consumers/surface-export.md#a-gateway-to-nauvis) |
 | Icon sizes | [Export comparison](../images/export-comparison.svg) shows the capped catalog sizes. [Direct service reads](../graphics.md#icon-sizes) can return larger icons. |

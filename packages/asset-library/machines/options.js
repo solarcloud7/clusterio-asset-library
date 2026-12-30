@@ -16,6 +16,8 @@ const machine = {
   waypoint: [natural, "invalid-waypoint"],
   state: [value => typeof value === "string", "invalid-state"],
   active: [flag, "invalid-flag"],
+  recipeAssigned: [flag, "invalid-flag"],
+  fluidEmpty: [flag, "invalid-flag"],
   wet: [flag, "invalid-flag"],
   flipped: [flag, "invalid-flag"],
   enabledVisuals: [value => Array.isArray(value) && value.every(name => typeof name === "string" && name), "invalid-visuals"],

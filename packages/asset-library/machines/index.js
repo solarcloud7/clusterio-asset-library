@@ -10,7 +10,7 @@ import {crop, positive, still} from "./frames.js";
 import {hasArt, leftovers} from "./leftovers.js";
 import {optionGaps} from "./options.js";
 import {entityOrder, renderLayers} from "./order.js";
-import {tints} from "./tints.js";
+import {recipeTints, tints} from "./tints.js";
 import {color, layerRole, pictureBounds, specialEffect} from "../images/layers.js";
 
 export {pictureBounds} from "../images/layers.js";
@@ -162,6 +162,7 @@ export function machinePicture(prototype, options = {}) {
   function visual(v, path) {
     if (!record(v)) return gap(path, "unsupported-visual");
     if (v.always_draw !== true) return exclude(path, "activity");
+    if (options.recipeAssigned === false && recipeTints.includes(v.apply_recipe_tint)) return exclude(path, "no-recipe");
     if (v.fog_mask || v[side + "_fog_mask"]) return exclude(path, "fog-mask");
     if (v.mining_drill_scorch_mark) return exclude(path, "ground-effect");
     if (v.enabled_by_name) {
@@ -216,7 +217,7 @@ export function machinePicture(prototype, options = {}) {
     }
   }
 
-  const selection = {prototype, set, side, root, options, gap, exclude, animations, record, sides,
+  const selection = {prototype, set, side, root, options, gap, exclude, animations, record, sides, pair, vector,
     visit: (node, path, context) => visit(node, path, {...base, ...context}),
     visitSide: (node, path, facing, context) => fourWay(node, path, facing, sides,
       (sprite, at, pick) => visit(sprite, at, {...base, ...context, pick}), at => gap(at, "missing-direction"))};

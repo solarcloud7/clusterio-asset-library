@@ -3,7 +3,7 @@ import type {LayerRole, layerRoles, LayerStyle, Region} from "../pipes/index.js"
 /** Why a known part is not in the requested picture. A role means that `roles` didn't ask for it. */
 export const exclusionReasons: readonly [...typeof layerRoles, "activity", "connections", "direction", "fluid",
   "fog-mask", "frozen", "ground-effect", "icon", "ignored", "interface", "light-source", "modules", "named-visual",
-  "night", "orientation", "reflection", "state", "transition", "variation", "water"];
+  "night", "no-recipe", "orientation", "reflection", "state", "transition", "variation", "water"];
 export type ExclusionReason = (typeof exclusionReasons)[number];
 
 /** Why a part that is or could be in the picture can't be selected. Later versions can add reasons, so treat an unknown one as a gap too. */
@@ -87,6 +87,10 @@ export interface MachineOptions {
   state?: string;
   /** Select the active base animation. Activity-only effects are excluded in either mode. */
   active?: boolean;
+  /** False excludes recipe-colored visuals. True or omitted (unknown) keeps their tint requirements. */
+  recipeAssigned?: boolean;
+  /** With connections, true selects an observed empty storage tank. Omit for unknown contents. */
+  fluidEmpty?: boolean;
   /** Zero-based stopped drill waypoint. */
   waypoint?: number;
   wet?: boolean;

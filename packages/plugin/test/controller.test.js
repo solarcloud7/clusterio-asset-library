@@ -258,11 +258,14 @@ test("unavailable repair input leaves other icons and the partial selection avai
   const f = await environment(t);
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
+  // A rebuild during the declaration's refresh would join the check of the intact icon.
+  await f.wait(1, "ready");
   const id = sha(image([77]));
   await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
   f.controller.modStore.files.clear();
   await f.command({action: "rebuild", packId: 1});
-  await t.waitFor(() => assert.match(f.warnings.at(-1) ?? "", /unavailable/));
+  await f.wait(1, "incomplete");
+  assert.match(f.warnings.at(-1) ?? "", /unavailable/);
   const report = f.provider.status(1);
   assert.equal(report.available, true);
   assert.equal(report.state, "incomplete");

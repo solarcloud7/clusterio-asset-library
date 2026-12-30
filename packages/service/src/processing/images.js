@@ -11,6 +11,7 @@ import {Refusal, accept} from "../refusal.js";
 import {atomic, check, digest, identity, isDigest, maxTexture, readRecord, stamp, writeRecord} from "../storage/store.js";
 
 const decodeEvents = channel("factorio-asset-library.decode");
+const operations = channel("factorio-asset-library.operation");
 // Advance an operation whenever its pixel arithmetic changes.
 const algorithm = kind => [["crops", "tints"].includes(kind) ? "factorio-asset-v1" : "factorio-asset-v2",
   sharp.versions.sharp, sharp.versions.vips];
@@ -152,11 +153,16 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
 
   async function apply(kind, inputs, render, keepPixels = true) {
     const key = identity([algorithm(kind), kind, inputs]);
+    function report(action) {
+      if (operations.hasSubscribers) operations.publish({action, key, kind, inputs: structuredClone(inputs)});
+    }
+    if (pending.has(key)) report("join");
     return shared(key, async () => {
       const index = operation(key);
       try {
         const known = verified.get(key);
         if (known && known.marks === await marks(key, known.image)) {
+          report("hit");
           stats.hits++;
           return known.image;
         }
@@ -167,13 +173,16 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
           const bytes = await readPrepared(image.sha256);
           const {width, height} = textureSize(bytes);
           check(width === image.width && height === image.height && bytes.length === image.size, "Wrong prepared image");
+          const result = await cache(key, image);
+          report("hit");
           stats.hits++;
-          return cache(key, image);
+          return result;
         }
       } catch (error) {
         if (error.code && error.code !== "ENOENT") throw error;
         stats.repairs++;
       }
+      report("render");
       stats[kind]++;
       count("transforms");
       const result = await render();
@@ -197,13 +206,16 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
     });
   }
 
-  async function prepare({entry, path, region, side, tint}) {
+  async function prepare({entry, path, region, side, target, tint}) {
     const source = original(entry, path);
     const {left, top, width, height} = region;
     const needsTint = tint.some(c => c !== 1);
     let frame = source;
-    if (side && (width !== side || height !== side)) {
-      frame = await apply("resizes", [source.sha256, left, top, width, height, side], async () => {
+    const w = target?.width ?? side ?? width, h = target?.height ?? side ?? height;
+    if (width !== w || height !== h) {
+      // A square from a square has the same sampling and cache key as an icon.
+      const size = side ?? (width === height && w === h ? w : [w, h, "fill"]);
+      frame = await apply("resizes", [source.sha256, left, top, width, height, size], async () => {
         // Resize 16-bit channels before converting them. Sharp only does so from the encoded file.
         let input;
         if ((await inspect(source)).deep) {
@@ -213,9 +225,9 @@ export function processor(store, {pixelCacheBytes = 64 * 1024 ** 2} = {}) {
           const image = await pixels(source);
           input = sharp(image.data, raw(image));
         }
-        const data = await input.extract({left, top, width, height}).resize(side, side)
+        const data = await input.extract({left, top, width, height}).resize(w, h, {fit: target ? "fill" : "cover"})
           .toColourspace("srgb").ensureAlpha().raw().toBuffer();
-        return {width: side, height: side, data};
+        return {width: w, height: h, data};
       });
     } else if (left || top || width !== source.width || height !== source.height) {
       // A finished sprite group is served from its encoded PNGs. Keeping

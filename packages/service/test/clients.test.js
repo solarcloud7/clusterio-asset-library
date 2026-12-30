@@ -5,6 +5,8 @@ import fsPromises, {cp, mkdir, readFile, readdir, rename, rm, writeFile} from "n
 import {join} from "node:path";
 import {Readable} from "node:stream";
 import {openService} from "../src/index.js";
+import {sources} from "../src/acquisition/sources.js";
+import {openStore, readRecord} from "../src/storage/store.js";
 import {base, emitDump, game, image, installation} from "../../../test/fixtures/installation.mjs";
 import {failing, fault, replace} from "./faulty.mjs";
 
@@ -488,6 +490,22 @@ test("an error that isn't about the contents never refuses an intact client", as
   back();
   t.mock.timers.tick(minute);
   assert.equal(await read(), 0);
+});
+
+test("looking up a verified client while its list is being saved doesn't retry the pending write", async t => {
+  const {options} = await mounted(t);
+  const {registry} = sources(await openStore(options.directory), {...options, recheckMs: 0});
+  const file = join(options.directory, "clients.json"), real = fsPromises.rename;
+  let writes = 0;
+  replace(t, fsPromises, "rename", async (from, to) => {
+    // A selection can see the verified client before its first save reaches disk.
+    if (to === file && ++writes === 1) await registry.look(game);
+    return real(from, to);
+  });
+  const row = await registry.install("renamed");
+  assert.equal(row.verification, "verified");
+  assert.equal(writes, 1);
+  assert.equal((await readRecord(file))[0].manifest, row.manifest);
 });
 
 test("a full disk doesn't stop a client from recovering, nor make it read again and again", async t => {

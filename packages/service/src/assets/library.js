@@ -9,7 +9,7 @@ import {iconMenu} from "./menu.js";
 import {railway} from "./sprites.js";
 import {expand, members, planAsset, sourceFile, validName, validateBatch, validateQuery} from "./selection.js";
 
-function publicLayer({entry, path, ...properties}, image) {
+function publicLayer({entry, path, target, ...properties}, image) {
   return {...properties, source: {path, sha256: entry.sha256, ...entry.png}, image};
 }
 
@@ -49,7 +49,6 @@ export function assets(store, engine) {
 
   async function resolve(pack, query, plan, frames) {
     const {kind, gaps} = plan;
-    const id = output(pack, query, plan);
     if (kind === "original") {
       const source = plan.layers[0];
       return {kind, revision: pack.revision, gaps, layers: [],
@@ -65,6 +64,8 @@ export function assets(store, engine) {
         gaps.push(unavailable(layer, "Layer preparation failed"));
       }
     }
+    if (kind === "region") return {kind, revision: pack.revision, layers, gaps};
+    const id = output(pack, query, plan);
     if (failed) failures.layers.set(id, gaps);
     else if (!gaps.length) failures.layers.delete(id);
     const result = {...plan, revision: pack.revision, layers};
@@ -121,7 +122,8 @@ export function assets(store, engine) {
     const frames = new Map();
     await forEachLimit(groups, 4, async group => {
       const [first] = group;
-      if (group.every(layer => isDeepStrictEqual(layer.region, first.region))) return;
+      if (group.every(layer => isDeepStrictEqual(layer.region, first.region)
+        && isDeepStrictEqual(layer.target, first.target) && layer.side === first.side)) return;
       await execute(() => engine.withSheet(first.entry.sha256, async () => {
         for (const layer of group) frames.set(layer, await prepare(layer));
       }));

@@ -34,7 +34,8 @@ async function run(code, scope = {}, modules = {}) {
 const covered = {"consumers/atlas.md": 3, "consumers/integrating.md": 6, "consumers/service.md": 6, "consumers/blueprints.md": 2, "chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
-  const pages = (await readdir(new URL("consumers/", docs))).map(page => "consumers/" + page);
+  const pages = (await readdir(new URL("consumers/", docs), {recursive: true}))
+    .filter(page => page.endsWith(".md")).map(page => "consumers/" + page.replaceAll("\\", "/"));
   for (const page of [...pages, "chat-relay.md"]) assert.equal((await examples(page)).length, covered[page] ?? 0, page);
 });
 

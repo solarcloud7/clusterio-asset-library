@@ -76,6 +76,24 @@ export async function researchImage(pack, name) {
 
 Missing or incomplete artwork, or an icon requiring more than 2,048 px per side, returns `undefined`. An older service can reject this request with `INCOMPATIBLE_SERVICE` while continuing to serve the catalog. If the selection changes, open a fresh snapshot before using its images.
 
+## Preparing selected rectangles
+
+`snapshot.getMachines(queries)` selects layers with the pack's original sheet, position and source rectangle. Check the selection gaps and decide which layers are visible before requesting any pixels. On the same snapshot, ask for those regions together.
+
+```js
+const pieces = await snapshot.batch(visibleLayers.map(({source, region}) => ({
+  kind: "region", path: source.path, sha256: source.sha256, region,
+})));
+for (const [index, piece] of pieces.entries()) {
+  if (piece.gaps.length) throw new Error(piece.gaps[0].reason);
+  const png = await piece.layers[0].image.toPNG();
+  const {x, y} = visibleLayers[index];
+  draw(png, x, y);
+}
+```
+
+The service checks the digest against the path in that revision. A missing or changed source gives a gap. Omit `size` for native pixels. The entire sheet passes through unchanged. A smaller rectangle shares its crop with other consumers. Optional `size: {width, height}` reduces the rectangle to those exact dimensions without padding. Neither dimension may increase. The request applies no tint, opacity, placement or compositing. A region is an on-demand operation, so it cannot be declared as a readiness requirement.
+
 ## Errors, missing artwork and tests
 
 Each error of a connection has a stable `code`, such as `SELECTION_UNAVAILABLE` with the `phase` and `reason`. On a controller connection, `await pack.status()` says why a pack has no artwork. `onError` hears of an outage once, and `onRestored` when it is over. The [consumer guide](https://github.com/solarcloud7/clusterio-asset-library/blob/main/docs/consumers/integrating.md) lists the codes and states.
@@ -136,6 +154,8 @@ that doesn't exist, returns no layers, and `gaps` only says why.
 | `pixelsPerTile` | The size of the output. The default is 64, like most original pictures |
 | `frame` | Steps since the start of the animation, from 0. Each layer starts over after its own `frames` steps |
 | `active` | `true` shows the running instead of the idle animation. Effects such as smoke and fire stay excluded |
+| `recipeAssigned` | Pass `false` only when the machine has no recipe. Recipe-colored working visuals are then excluded with reason `no-recipe`. Pass `true` for an assigned recipe or omit the option when unknown. Both keep the layers and their `recipeTint` requirements, even when idle |
+| `fluidEmpty` | With `connections`, pass `true` for an observed empty storage tank, `false` for a tank with fluid, or omit it for unknown contents |
 | `state`, `waypoint` | A visual state by its name, and a stop of a drill's head. The default is the first one |
 | `wet`, `flipped` | `true` selects another graphics set of the prototype: `wet_mining_graphics_set`, `graphics_set_flipped` or `wet_mining_graphics_set_flipped`. Check that it exists first, because most machines have no flipped set and mirroring the picture would be wrong |
 | `enabledVisuals` | Names of optional parts to show, such as the pipes of a foundry |
@@ -197,8 +217,11 @@ leave out is a gap when it changes the picture. A misspelled state returns no la
 Layers of a pipe end or cover have the `path` of their `connection`. The parts that
 `enable_working_visualisations` names are switched on for you.
 
-These stay gaps: the window, the fluid and the flow of a tank or pump, and the
-parts between two fusion reactors. The connections of heat pipes stay in `excluded`.
+An empty storage tank draws its window background behind the body, centered on
+`window_bounding_box` plus the sprite's shift. Its fluid and flow layers are excluded.
+Open ports alone say nothing about the contents. For filled or unobserved tanks the
+window and fluid layers remain `unsupported-fluid` gaps. Pump fluid animations and
+parts between two fusion reactors remain gaps. Heat pipe connections stay in `excluded`.
 Pictures of a pipe itself come from `pipePicture`.
 
 ### Draw several entities

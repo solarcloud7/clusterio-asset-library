@@ -9,15 +9,11 @@ const repo = "solarcloud7/clusterio-asset-library";
 const env = process.env;
 const git = (...args) => execFileSync("git", args, {encoding: "utf8"}).trim();
 
-export function checkContext(context, event) {
-  const tag = context.GITHUB_REF_NAME;
+export function checkPromotionContext(context, tag) {
   releaseTag(tag);
   assert.equal(context.GITHUB_REPOSITORY, repo);
-  assert.equal(context.GITHUB_EVENT_NAME, "push");
-  assert.equal(context.GITHUB_REF_TYPE, "tag");
-  assert.equal(context.GITHUB_REF, "refs/tags/" + tag);
-  assert.equal(event.ref, context.GITHUB_REF);
-  assert.ok(event.created && !event.deleted && !event.forced, "Expected a new tag");
+  assert.equal(context.GITHUB_EVENT_NAME, "workflow_dispatch");
+  assert.equal(context.GITHUB_REF, "refs/heads/main");
   return tag;
 }
 
@@ -34,14 +30,13 @@ async function github(path, method = "GET", value) {
   if (response.status !== 204) return response.json();
 }
 
-export async function checkTag(tag, context, readGit, api) {
-  const ref = "refs/tags/" + tag;
+// A resumed release may already have its tag. It must still name the verified commit.
+export function checkCandidate(tag, context, readGit) {
   assert.equal(readGit("rev-parse", "HEAD"), context.GITHUB_SHA);
-  assert.equal(readGit("rev-parse", "--verify", ref + "^{commit}"), context.GITHUB_SHA);
   readGit("merge-base", "--is-ancestor", context.GITHUB_SHA, "origin/main");
-  assert.equal(readGit("rev-parse", "--verify", ref), context.TAG_OBJECT);
-  const current = await api("git/ref/tags/" + tag);
-  assert.equal(current.object.sha, context.TAG_OBJECT, "Tag changed after testing");
+  if (readGit("tag", "--list", tag)) {
+    assert.equal(readGit("rev-parse", "--verify", "refs/tags/" + tag + "^{commit}"), context.GITHUB_SHA);
+  }
 }
 
 function newer(candidate, current, channel) {
@@ -132,13 +127,14 @@ export async function finalize(release, bytes, sha, api) {
 }
 
 if (import.meta.main) {
-  const tag = checkContext(env, JSON.parse(await readFile(env.GITHUB_EVENT_PATH, "utf8")));
+  const command = process.argv[2];
+  assert.ok(["publish-promoted", "finalize-promoted"].includes(command));
+  const tag = checkPromotionContext(env, process.argv[3]);
+  checkCandidate(tag, env, git);
   const release = await verifyRelease(tag);
-  await checkTag(tag, env, git, github);
-  if (process.argv[2] === "publish") {
+  if (command === "publish-promoted") {
     await publish(release, registry, submit);
   } else {
-    assert.equal(process.argv[2], "finalize");
     assert.equal(nextStep(release, await registry(release)), "finalize", "Verify npm before creating a release");
     const bytes = await readFile(releaseDir + "/" + release.packages["asset-library"].file);
     const result = await finalize(release, bytes, env.GITHUB_SHA, github);
