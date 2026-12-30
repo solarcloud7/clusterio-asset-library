@@ -64,14 +64,6 @@ Use `pnpm capture:import ROOT [ROOT...]` for existing proof directories. The imp
 
 The viewer reads `captures/<key>`, `notes/<id>/comparisons.json` and `reports/<id>/comparisons.json`. Historical images placed under `review/captures/<key>` are labeled **Review only** and excluded from automated reference lookup.
 
-## Replay application output
-
-Run `pnpm capture:check ATLAS STAGED_TABLES FACTOGRAPH ORIGINAL_ART_ROOT` with trusted local checkouts and private inputs. This runs the Atlas offline browser workflow and Factograph's native blueprint renderer. It needs the consumer dependencies, Edge, Atlas's staged tables directory and Factograph's art directory containing the pinned manifest and textures under each definition input key.
-
-The belt contract identifies the original and east-shifted Space Age references by request key and evidence digest. Atlas supplies the actual browser frames for the lower half. Factograph supplies a static blueprint preview for both halves. The preview is reused when the blueprint and offset match. A tick identifies the game observation and does not imply that the preview simulates animation.
-
-The library scores visible pixels against the empty background and reports any RGB channel difference above three. The command saves reports before failing on pixel mismatches. Filter the viewer by application name. The orange overlay covers the selected rectangle, while the report notes give scores for the tested regions. A matching report is reused on an identical replay.
-
 ## Retained source option
 
 With the service stopped, set `FACTORIO_ASSET_DIRECTORY` to its private store and run `pnpm capture:retained SCENE.json SELECTION`. The local diagnostic receives the selected definition dump, game view, enabled mod folders and startup settings. It records evidence under the store's `captures` directory and links the verified result into the collection. Keep the collection on the same volume as the store. No service HTTP request can start this operation. The independent graphical run still requires a compatible full client and graphical environment.

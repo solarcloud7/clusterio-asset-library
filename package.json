@@ -21,7 +21,6 @@
     "service": "node packages/service/cli/main.js",
     "capture": "node packages/capture/cli.js",
     "capture:import": "node packages/capture/collection.js",
-    "capture:check": "node test/end-to-end/capture-apps.mjs",
     "viewer": "node packages/plugin/viewer/local.mjs",
     "viewer:build": "node packages/plugin/viewer/build.mjs",
     "capture:retained": "node capture-retained.mjs",
