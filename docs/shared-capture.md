@@ -68,7 +68,7 @@ The viewer reads `captures/<key>`, `notes/<id>/comparisons.json` and `reports/<i
 
 With the service stopped, set `FACTORIO_ASSET_DIRECTORY` to its private store and run `pnpm capture:retained SCENE.json SELECTION`. The local diagnostic receives the selected definition dump, game view, enabled mod folders and startup settings. It records evidence under the store's `captures` directory and links the verified result into the collection. Keep the collection on the same volume as the store. No service HTTP request can start this operation. The independent graphical run still requires a compatible full client and graphical environment.
 
-The private [capture package](../packages/capture) creates a common game reference for independent renderer checks. Atlas can read tick-matched state and derive review previews. Factograph can render a blueprint and compare its own output against the same lossless pixels. Neither consumer supplies expected pixels or alignment hints to the other. Production icon requests never start captures.
+The private [capture package](../packages/capture) creates a common game reference for independent renderer checks. A map renderer can read tick-matched state and derive review previews. A blueprint renderer can render a blueprint and compare its own output against the same lossless pixels. Neither consumer supplies expected pixels or alignment hints to the other. Production icon requests never start captures.
 
 ## Run a reference
 
@@ -112,7 +112,7 @@ Give both consumers the returned `key` and `evidence`. Each calls `openReference
 | `<tick>.png`, `<tick>.json` | Lossless scene, screenshot and observation ticks, actual placements, rail ends, layers, connection identities and signal states |
 | `<tick>.bp` | Blueprint when one can be exported. Runtime-only observations remain in the JSON. |
 
-`result.observations.packIdentity` follows the Atlas inventory calculation using original checksums. Compare against the expected consumer pack. The diagnostic identity includes the modified dump digest and temporary mod checksum. A scene with a different pack, startup configuration, selected art, pose, tick, framing, driver or tool version gets a separate key. A renderer change can reuse the captured evidence and rerun the independent renderer check. Concurrent processes sharing the same output root coordinate through a per-key pending directory. An interrupted or damaged reference fails closed. To recover, verify no producers are running and use a fresh output directory.
+`result.observations.packIdentity` follows the standard inventory calculation using original checksums. Compare against the expected consumer pack. The diagnostic identity includes the modified dump digest and temporary mod checksum. A scene with a different pack, startup configuration, selected art, pose, tick, framing, driver or tool version gets a separate key. A renderer change can reuse the captured evidence and rerun the independent renderer check. Concurrent processes sharing the same output root coordinate through a per-key pending directory. An interrupted or damaged reference fails closed. To recover, verify no producers are running and use a fresh output directory.
 
 ## Scenes and observations
 
@@ -120,7 +120,7 @@ Give both consumers the returned `key` and `evidence`. Each calls `openReference
 
 Use the exact prototype `type` and `name` for each placement, including modded entities. The type selects signal or rail observations. `direction` and `layer` default to zero. Each entity may override its `place` tick or set a `remove` tick. List observation ticks in increasing order in `frames`. A disconnected signal can have an empty connection table. A replacement rail can occupy the same position while carrying a different unit number.
 
-For train or circuit setup, an optional trusted `driver` string is a Lua module returning a function of `(surface, tick, placed)`. It runs after placement and removal, before each potential observation. Keep captured entities in the declared list so their shadow references, positions and identities are checked. The harness expects stationary declared poses. Atlas owns validation of live transitions through its collector, ingest and viewer. A static screenshot alone proves no live transition.
+For train or circuit setup, an optional trusted `driver` string is a Lua module returning a function of `(surface, tick, placed)`. It runs after placement and removal, before each potential observation. Keep captured entities in the declared list so their shadow references, positions and identities are checked. The harness expects stationary declared poses. Downstream consumers own validation of live transitions through their collector, ingest and viewer. A static screenshot alone proves no live transition.
 
 ### Check the rendered tick
 

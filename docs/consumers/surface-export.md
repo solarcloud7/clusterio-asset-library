@@ -1,8 +1,8 @@
-# Surface Export • destination icons
+# Destination icon consumers
 
-[Consumer guides](README.md) · [Current Surface Export icon lookup](https://github.com/solarcloud7/clusterio-surface-export/blob/ab4a445a40283a78f6d1af1389c6302015632e1f/docker/seed-data/external_plugins/surface_export/web/icons.tsx)
+[Consumer guides](README.md)
 
-**Integration example.** Surface Export already uses Clusterio’s standard metadata and web components. A gateway can optionally request a more detailed destination image without teaching the browser how to read Clusterio Asset Library sheets.
+**Integration example.** A Clusterio plugin using standard metadata and web components can optionally request a more detailed destination image without teaching the browser how to read Clusterio Asset Library sheets.
 
 ## A gateway to Nauvis
 

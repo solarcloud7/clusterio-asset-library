@@ -102,10 +102,10 @@ Pack C reuses B's light and the common shadow. Each layer is independently reusa
 
 ```mermaid
 sequenceDiagram
-    participant A as Atlas
+    participant A as Caller A
     participant L as Asset Library
     participant W as Image processor
-    participant F as Factograph
+    participant F as Caller B
 
     A->>L: Request green signal
     L->>L: Check prepared artwork
@@ -124,11 +124,11 @@ Simultaneous requests in one service join the same pending operation. A failure 
 
 ```mermaid
 sequenceDiagram
-    participant A as Atlas
+    participant A as Caller A
     participant L as Asset Library
     participant C as Shared Cache
     participant W as Image processor
-    participant F as Factograph
+    participant F as Caller B
 
     A->>L: Request signal from Pack A
     L->>C: Look up required frame

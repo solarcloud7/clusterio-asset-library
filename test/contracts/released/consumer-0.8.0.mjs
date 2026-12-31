@@ -16,7 +16,7 @@ async function describe(image) {
   return {width, height, source, digest: pixelDigestV1({width, height, data}), png: (await image.toPNG()).toString("latin1", 1, 4)};
 }
 
-// A controller plugin such as Chat Relay. `change` has to withdraw the artwork.
+// A controller plugin consumer. `change` has to withdraw the artwork.
 export async function controllerPlugin({controller, plugins, logger}, {instance, icon, signal, categories, change}) {
   const connection = await AssetLibrary.connect({controller, plugins, logger});
   let refreshed = 0;
@@ -53,7 +53,7 @@ export async function controllerPlugin({controller, plugins, logger}, {instance,
   }
 }
 
-// A renderer with its own connection to the service, such as Atlas. The token needs every permission.
+// A renderer with its own connection to the service. The token needs every permission.
 export async function renderer({url, token}, {name, spec, archive, item, sprite, original}) {
   const errors = [];
   const client = await AssetLibrary.connect({url, token, pollMs: 5, cacheBytes: 1024 ** 2, timeoutMs: 60_000,
@@ -122,7 +122,7 @@ export async function renderer({url, token}, {name, spec, archive, item, sprite,
   }
 }
 
-// An offline tool such as Factograph. `build` needs the optional renderer.
+// An offline tool. `build` needs the optional renderer.
 export async function offlineTool({directory, packId, revision, roots, texture, prototypes, defines, icon}) {
   await AssetLibrary.build({directory, packId, revision, roots, prototypes, defines});
   const pack = await AssetLibrary.openCatalog({directory, packId, revision});

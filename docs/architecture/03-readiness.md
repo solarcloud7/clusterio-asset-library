@@ -29,9 +29,9 @@ flowchart TD
         R --> A
     end
 
-    A --> CR[Chat Relay]
-    A --> AT[Atlas]
-    A --> F[Factograph]
+    A --> CR[Icon consumer]
+    A --> AT[Map renderer]
+    A --> F[Blueprint renderer]
 ```
 
 - **Acquisition** retains a complete verified source tree even when no application has declared a need.

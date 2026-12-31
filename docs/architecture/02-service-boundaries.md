@@ -29,9 +29,9 @@ flowchart TB
     F -->|Verified installation| S
 
     R <-->|Requests and artwork| Client[Shared client interface]
-    Client --- CR[Chat Relay example]
-    Client --- A[Atlas example]
-    Client --- FG[Factograph example]
+    Client --- CR[Icon consumer example]
+    Client --- A[Map renderer example]
+    Client --- FG[Blueprint renderer example]
 
     style P fill:#805c23,color:#fff
     style R fill:#176b4a,color:#fff
@@ -79,9 +79,9 @@ flowchart TD
     FC[Factorio Client Installation] --> AC
 
     subgraph A[Example direct readers]
-        CR[Chat Relay]
-        AT[Atlas]
-        FG[Factograph]
+        CR[Icon consumer]
+        AT[Map renderer]
+        FG[Blueprint renderer]
         EX[Third-party Applications]
     end
 
@@ -133,13 +133,13 @@ The [plugin](../../packages/plugin/controller/index.js) checks that the requeste
 ```mermaid
 flowchart TD
     subgraph External[Example direct clients]
-        A[Atlas]
-        F[Factograph]
+        A[Map renderer]
+        F[Blueprint renderer]
         T[Third-party Application]
     end
 
     subgraph Clusterio[Clusterio Controller]
-        CR[Chat Relay]
+        CR[Icon consumer plugin]
         P[Other controller plugins]
     end
 

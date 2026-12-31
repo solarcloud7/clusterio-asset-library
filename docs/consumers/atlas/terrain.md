@@ -1,6 +1,6 @@
-# Terrain artwork for Atlas and other renderers
+# Terrain artwork for map renderers
 
-[Atlas artwork](../atlas.md) · [Shared client](../../architecture/09-shared-client.md) · [Image preparation and reuse](../../architecture/08-processing.md)
+[Map artwork](../atlas.md) · [Shared client](../../architecture/09-shared-client.md) · [Image preparation and reuse](../../architecture/08-processing.md)
 
 ## Artwork inputs
 

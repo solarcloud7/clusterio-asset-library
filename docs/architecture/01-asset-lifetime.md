@@ -16,9 +16,9 @@ flowchart TD
     E --> F["Resolve effective artwork"]
     F --> G["Prepare or reuse on request"]
 
-    G --> H["Chat Relay example"]
-    G --> I["Atlas example"]
-    G --> J["Factograph example"]
+    G --> H["Icon consumer example"]
+    G --> I["Map renderer example"]
+    G --> J["Blueprint renderer example"]
     G --> K["Other applications"]
 
     H --> L["Discord presentation"]

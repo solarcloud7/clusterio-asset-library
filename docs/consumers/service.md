@@ -70,7 +70,7 @@ for (const {id, name, count} of sources) {
 
 Use `offset` to page through the matching paths. The diagnostic read bypasses the client image cache and checks the bytes against the selected file. An absent `work` value means the request was unmeasured.
 
-## Chat Relay
+## Icons and visual digests
 
 ```js
 const pinned = await selected.snapshot();
@@ -88,7 +88,7 @@ if (plate.image && quality.image) {
 
 Use `listIcons("item")` to discover names, input identities and gaps. A changed input is a reason to check the result. It does not establish that the visible pixels changed. Request `digest: true` on an individual icon to compute its visible digest. The existing `getInventory` deliberately requests all unambiguous visible digests in the chosen categories. It omits an icon with a missing layer or a failed digest and reports it to `onError`, with the names in `icons`. A final composed badge needs its own review. Use a text fallback for missing art.
 
-## Atlas
+## Directional and state-selected sprites
 
 ```js
 const render = await selected.snapshot();
@@ -105,7 +105,7 @@ for (const gap of response.gaps) console.warn(gap.role, gap.path, gap.reason);
 
 The service selects the correct frame from its effective definitions. The caller knows the signal color, orientation, physical track alignment and world position. A missing shadow need not prevent drawing a body. Keep the snapshot until the job finishes. Switching the default affects the next job.
 
-## Factograph
+## Blueprint and rail layers
 
 ```js
 const blueprint = await selected.snapshot();

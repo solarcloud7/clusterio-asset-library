@@ -25,9 +25,9 @@ flowchart TD
         D --> A
     end
 
-    A --> CR[Chat Relay]
-    A --> AT[Atlas]
-    A --> FG[Factograph]
+    A --> CR[Icon consumer]
+    A --> AT[Map renderer]
+    A --> FG[Blueprint renderer]
 
     style O fill:#176b4a,color:#fff
     style S fill:#176b4a,color:#fff

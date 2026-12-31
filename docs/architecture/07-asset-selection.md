@@ -41,7 +41,7 @@ An icon query uses a concrete type and name or an unambiguous category and name.
 
 ```mermaid
 flowchart TD
-    A["Atlas<br/>Green eastbound elevated rail signal"]
+    A["Caller<br/>Green eastbound elevated rail signal"]
     A --> B["Shared Asset Library Client"]
     B --> C["Resolve against Pack A's revision"]
     C --> D["Interpret graphical definitions"]
@@ -63,7 +63,7 @@ flowchart TD
     M --> K
 
     K --> N["Return individual layers<br/>with order and placement metadata"]
-    N --> O["Atlas draws its scene"]
+    N --> O["Caller draws its scene"]
 
     style A fill:#245b91,color:#fff
     style H fill:#176b4a,color:#fff

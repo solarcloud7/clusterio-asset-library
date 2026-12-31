@@ -21,14 +21,14 @@ The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 ic
 - [See which files cross the network](../clusterio.md) when the controller synchronizes a selection.
 - [Compare four lookups](integrating.md#select-an-image) to see how a category match differs from a concrete prototype lookup.
 
-| Consumer | Where it runs | What it reuses | What stays in the application |
+| Consumer role | Where it runs | What it reuses | What stays in the application |
 | --- | --- | --- | --- |
-| [Chat Relay](chat-relay.md) | Controller | Named icons, inventory and visual digests | Discord permissions, badges, review and emoji IDs |
-| [Atlas](atlas.md) | Offline tools and map viewer | Verified textures, shared picture selectors and layer ordering | Scene facts, connectivity, sheet packing, camera and drawing |
-| [Factograph](blueprints.md#factograph-native-rails) | Native rail renderer | Original PNGs from installed game modules | Sprite rectangles, variations, layer order, caching and source hashes |
-| [Surface Export](surface-export.md) | Example controller and web view | A pack-specific planet icon | Destination selection, authorization and display size |
+| [Icon consumer](chat-relay.md) | Controller | Named icons, inventory and visual digests | Permissions, badges, review and external emoji IDs |
+| [Map renderer](atlas.md) | Offline tools and map viewer | Verified textures, shared picture selectors and layer ordering | Scene facts, connectivity, sheet packing, camera and drawing |
+| [Blueprint renderer](blueprints.md#native-rail-textures) | Native rail renderer | Original PNGs from installed game modules | Sprite rectangles, variations, layer order, caching and source hashes |
+| [Destination icon consumer](surface-export.md) | Example controller and web view | A pack-specific planet icon | Destination selection, authorization and display size |
 
-The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers used in these examples. The [terrain artwork guide](atlas/terrain.md) describes verified texture regions and proposed transition rules. The [cover icon](blueprints.md#draw-the-cover) and Surface Export guides show how to integrate other consumers.
+The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers used in these examples. The [terrain artwork guide](atlas/terrain.md) describes verified texture regions and proposed transition rules. The [cover icon](blueprints.md#draw-the-cover) and destination icon guides show how to integrate other consumers.
 
 ## What changes when a mod moves an icon?
 
@@ -36,7 +36,7 @@ Suppose a mod moves its iron plate artwork into a different file while preservin
 
 1. The service follows the filename in the newly resolved prototypes. The same source bytes and layer geometry reuse the cached render.
 2. A bot and a dashboard still ask for `item/iron-plate`. Neither stores a filename or sheet coordinate.
-3. If the decoded pixels and dimensions match, the visual digest stays the same. Chat Relay can reuse a verified emoji mapping. If the image changed, it can flag the new artwork for review.
+3. If the decoded pixels and dimensions match, the visual digest stays the same. A consumer can reuse a verified mapping. If the image changed, it can flag the new artwork for review.
 
 ## What does sharing save?
 

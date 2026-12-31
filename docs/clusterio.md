@@ -14,7 +14,7 @@ flowchart LR
     F[factorio.com] -->|full game, once per version| V[(Docker volume<br/>for Factorio versions)]
     L <--> V
     L --> D[(Finished artwork in the<br/>controller's database folder)]
-    D --> C[Chat Relay and other apps]
+    D --> C[Controller plugins and other apps]
 ```
 
 ## Setup
@@ -52,12 +52,12 @@ Finished artwork and saved results are in `asset-library/library` inside the con
 
 ### Sharing a development cluster
 
-Surface Export, Chat Relay and Atlas can use the same Clusterio controller and game hosts. The controller runs one Asset Library service. The full Factorio installation stays on disk between jobs. The two game servers can keep running while the library uses that installation.
+Multiple controller plugins and external renderers can use the same Clusterio controller and game hosts. The controller runs one Asset Library service. The full Factorio installation stays on disk between jobs. The game servers can keep running while the library uses that installation.
 
 ```mermaid
 flowchart TB
     subgraph Cluster["Shared development cluster"]
-        H["Game hosts<br/>Running worlds"] <--> C["Clusterio controller<br/>Surface Export, Chat Relay and Atlas"]
+        H["Game hosts<br/>Running worlds"] <--> C["Clusterio controller<br/>Plugins and consumers"]
         C -->|"Default pack, startup settings and missing mods"| P["Asset Library plugin"]
         P <-->|"Local requests and results"| L["Asset Library service"]
         L <--> S[("Persistent library<br/>Sources, definitions and prepared images")]
@@ -75,7 +75,7 @@ Mount the existing installation on the controller under `asset_library.game_dire
 
 On a new selection the library verifies the sources and runs Factorio to resolve definitions if needed. An uncached rail measurement can also start Factorio. Reading an original or preparing an icon needs no running game client. After a controller restart the service can reuse the saved revision and prepared images. Clusterio's standard export remains a separate operation on a host.
 
-For a [graphical comparison](shared-capture.md), check the saved references first. A new capture uses a separate workspace with the matching client, mods and settings. The graphical process exits after capture. Browsing references never launches it. Selecting a default pack does not generate Atlas terrain or reproduce changes players made to a world.
+For a [graphical comparison](shared-capture.md), check the saved references first. A new capture uses a separate workspace with the matching client, mods and settings. The graphical process exits after capture. Browsing references never launches it. Selecting a default pack does not generate terrain or reproduce changes players made to a world.
 
 ### Settings
 
@@ -100,7 +100,7 @@ The selection's `lastConfirmedAt` records the last selection or reconciliation o
 
 This plugin was called `graphics` before. Clusterio treats `asset_library` as a new plugin, so nothing carries over by itself.
 
-1. Update the shared library in Chat Relay and other consumers to 0.8.0. It finds the plugin by either name and prefers the new one.
+1. Update the shared library in consumers to 0.8.0. It finds the plugin by either name and prefers the new one.
 2. Install `asset_library`, then remove `graphics` from the controller and its hosts. Don't run both for the same selection.
 3. Set the [settings](#settings) you changed again, and grant the `asset_library` permissions to the roles that had `graphics` ones. `clusterioctl graphics` is now `clusterioctl asset-library`.
 
@@ -172,7 +172,7 @@ flowchart LR
     P[Mod pack] --> E
     E --> A[(Artwork for this<br/>version and pack)]
     A --> M[Magnifying glass<br/>shows it]
-    A -->|default row only| C[Chat Relay and other apps]
+    A -->|default row only| C[Controller plugins and other apps]
 ```
 
 | Control | What it does |

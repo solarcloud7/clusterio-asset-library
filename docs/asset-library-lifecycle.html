@@ -239,9 +239,9 @@ h2,h3{margin:0}
   <line class="arm" x1="83.333%" x2="83.333%" y1="35%" y2="84%" marker-end="url(#al-flow-tip)"/>
  </svg>
  <div class="outputs" role="group" aria-label="Example application responsibilities">
-  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3Z M7 9h10 M7 13h6"/></svg>Chat Relay</div><span class="caption" data-field="chat">Compose emoji and manage Discord uploads</span></div>
-  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3Z M9 2v17M15 5v17M5 12l4-2 6 3 4-2"/></svg>Atlas</div><span class="caption" data-field="map">Place objects and draw the map in order</span></div>
-  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3Z M7 15V7h6v5h4v5h-5 M7 18v-1M16 7h1"/></svg>Factograph</div><span class="caption" data-field="plan">Connect rails and draw the blueprint</span></div>
+  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 4h18v13H10l-6 4v-4H3Z M7 9h10 M7 13h6"/></svg>Icon consumer</div><span class="caption" data-field="chat">Compose icons and manage external uploads</span></div>
+  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="m2 5 7-3 6 3 7-3v17l-7 3-6-3-7 3Z M9 2v17M15 5v17M5 12l4-2 6 3 4-2"/></svg>Map renderer</div><span class="caption" data-field="map">Place objects and draw the map in order</span></div>
+  <div class="node"><div class="label"><svg class="symbol" aria-hidden="true" viewBox="0 0 24 24"><path d="M3 3h18v18H3Z M7 15V7h6v5h4v5h-5 M7 18v-1M16 7h1"/></svg>Blueprint renderer</div><span class="caption" data-field="plan">Connect rails and draw the blueprint</span></div>
  </div>
  <div class="scene-note" aria-live="polite" data-field="note">A pack can resolve before any app declares a need. Clusterio’s standard graphics export runs independently.</div>
 </div>
@@ -256,7 +256,7 @@ h2,h3{margin:0}
     share:{
       status:'ready',
       cluster:'Pack A is ready. No one has requested its signal yet.',
-      apps:'Atlas and Factograph request the same signal at once',
+      apps:'Two renderers request the same signal at once',
       one:'Find the original',a:'Read the verified strip from the retained mod files',
       two:'Select the frame',b:'Use Pack A’s green signal frame and placement',
       three:'Share the crop',c:'One request starts the work. The other joins it.',
@@ -268,12 +268,12 @@ h2,h3{margin:0}
     app:{
       status:'incomplete',
       cluster:'Pack A stays selected with the same sources and settings',
-      apps:'Factograph declares rails and a required modded signal',
+      apps:'A blueprint renderer declares rails and a required modded signal',
       one:'Reuse Pack A',a:'Keep the saved revision and its verified files',
       two:'Check the new needs',b:'The rails exist. This pack lacks the named signal.',
       three:'Report the gap',c:'Identify the missing name without preparing any images',
       result:'Incomplete · Verified artwork stays available',
-      give:'Factograph can request the rails and see which signal is missing.',
+      give:'The renderer can request the rails and see which signal is missing.',
       chat:'Keep using item icons',map:'Draw the available rails',plan:'Flag the missing signal',
       note:'Registering the new requirements triggers the check. An optional gap alone would leave Pack A ready.'
     },
@@ -304,7 +304,7 @@ h2,h3{margin:0}
     switch:{
       status:'ready',coverage:'Pack B · Coverage',
       cluster:'Change the default from Pack A to Pack B',
-      apps:'Atlas has pinned A directly. Factograph opens B after it resolves.',
+      apps:'Caller A has pinned A directly. Caller B opens B after it resolves.',
       one:'Match the sources',a:'Both revisions use the same strip. Both frames are cached.',
       two:'Apply B’s definitions',b:'Green selects the right frame in B and the left frame in A',
       three:'Reuse both crops',c:'Return the placement for each revision without recropping',

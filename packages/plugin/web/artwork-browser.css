@@ -7,7 +7,7 @@
 .al-state { color: var(--state); }
 .al-page summary { width: fit-content; color: var(--al-blue); cursor: pointer; }
 
-/* The panels and tables match Chat Relay's page. */
+/* Shared panel and table styling. */
 .al-page { --al-line: #33363c; --al-blue: #79b7ff; --al-green: #58d69a; --al-yellow: #ffc45b; }
 .al-overview { display: grid; gap: 16px; margin-bottom: 16px; }
 .al-connections { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; }

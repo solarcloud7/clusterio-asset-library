@@ -18,10 +18,10 @@ A different input fingerprint creates a new generation. Repeating the same selec
 
 ```mermaid
 sequenceDiagram
-    participant A as Atlas
+    participant A as Caller A
     participant L as Asset Library
     participant P as Controller plugin
-    participant F as Factograph
+    participant F as Caller B
     A->>L: Begin map with current default
     L-->>A: Pin revision A
     P->>L: Select B

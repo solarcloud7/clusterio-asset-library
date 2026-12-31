@@ -106,7 +106,7 @@ One service process owns the store. In another shell set `FACTORIO_ASSET_URL` to
 
 ## Declare installed applications
 
-For example, save this as `atlas.json` and run `pnpm service declare atlas atlas.json`.
+For example, save this as `renderer.json` and run `pnpm service declare renderer renderer.json`.
 
 ```json
 {
@@ -116,7 +116,7 @@ For example, save this as `atlas.json` and run `pnpm service declare atlas atlas
 }
 ```
 
-Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. So does each member the library can't draw, with its name, and the rest of the family is still checked. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare atlas` explicitly removes one.
+Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. So does each member the library can't draw, with its name, and the rest of the family is still checked. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare renderer` explicitly removes one.
 
 ## Ground rail evidence
 

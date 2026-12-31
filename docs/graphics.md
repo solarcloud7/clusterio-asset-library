@@ -10,7 +10,7 @@ Clusterio can produce a 32 px sheet for its own views. Choosing a new default pa
 
 ![Icon sizes for an item, a planet and an achievement](images/export-comparison.svg)
 
-The [Chat Relay contract](consumers/chat-relay.md) calls for library icons when available and a text fallback when a publication or image is missing.
+The [controller icon contract](consumers/chat-relay.md) calls for library icons when available and a text fallback when a publication or image is missing.
 
 ## Does the plugin change the standard export?
 

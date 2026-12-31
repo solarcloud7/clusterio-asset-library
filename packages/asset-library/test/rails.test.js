@@ -70,7 +70,7 @@ test("Factorio 2.0.77 Space Age matches the first marker of every heading", () =
     "12411", "32244", "44444", "24222", "34411", "22411", "34122", "33311"]);
 });
 
-test("Factorio 2.0.77 base matches Factograph's rule for its measured IDs", () => {
+test("Factorio 2.0.77 base matches the ground-rail rule for its measured IDs", () => {
   // The IDs 29 to 32 were measured. No marker capture exists for this pack.
   assert.equal(digest(sweep(pack("d", 84539, "911970612", 29), -48, -48)),
     "62b1be25d91bcf9c95d5c02d240015180d0311fd0e3fa6624d3c333cc6ba5fe5");

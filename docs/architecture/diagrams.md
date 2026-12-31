@@ -17,7 +17,7 @@ Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-
 | Resolution | [Shared files across installations](06-definition-resolution.md#shared-files-across-installations) · [What a worker sees on a miss](06-definition-resolution.md#what-a-worker-sees-on-a-miss) |
 | Asset selection | [From definitions to files](07-asset-selection.md#from-definitions-to-files) · [Resolve a request](07-asset-selection.md#resolve-a-request) · [An icon override](07-asset-selection.md#an-icon-override) |
 | Processing | [What counts as the same work?](08-processing.md#what-counts-as-the-same-work) · [Pack A prepares three layers](08-processing.md#pack-a-prepares-three-layers) · [Pack B changes the light](08-processing.md#pack-b-changes-the-light) · [Pack C replaces the body](08-processing.md#pack-c-replaces-the-body) · [Two callers, one preparation](08-processing.md#two-callers-one-preparation) · [Same frame in different revisions](08-processing.md#same-frame-in-different-revisions) |
-| Client | [Shared client access](09-shared-client.md#shared-client-access) · [Shared behavior](09-shared-client.md#shared-behavior) · [Avoiding repeat transfers](09-shared-client.md#avoiding-repeat-transfers) · [Service and offline readers](09-shared-client.md#service-and-offline-readers) · [Atlas and drawing order](09-shared-client.md#atlas-and-drawing-order) |
+| Client | [Shared client access](09-shared-client.md#shared-client-access) · [Shared behavior](09-shared-client.md#shared-behavior) · [Avoiding repeat transfers](09-shared-client.md#avoiding-repeat-transfers) · [Service and offline readers](09-shared-client.md#service-and-offline-readers) · [Map renderers and drawing order](09-shared-client.md#map-renderers-and-drawing-order) |
 | Revision changes | [The green signal changes sides](10-revisions.md#the-green-signal-changes-sides) |
 | Recovery | [Know what remains usable](11-recovery.md#know-what-remains-usable) |
 
@@ -26,9 +26,9 @@ Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-
 | Subject | Figures |
 |---|---|
 | Readers | [Consumer choices](../images/consumer-choice.svg) · [Icon lookup and ambiguity](../images/icon-selection.svg) |
-| Atlas terrain artwork | [Artwork inputs](../consumers/atlas/terrain.md#artwork-inputs) · [Transition selection](../consumers/atlas/terrain.md#transition-selection) · [Verified regions](../consumers/atlas/terrain.md#verified-regions) |
-| Maps and blueprints | [Atlas marker and texture paths](../consumers/atlas.md#one-texture-reader-two-kinds-of-output) · [Blueprint cover and scene](../images/blueprint-rendering.svg) |
-| Controller consumers | [Sharing a development cluster](../clusterio.md#sharing-a-development-cluster) · [Chat Relay approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Surface Export destination](../consumers/surface-export.md#a-gateway-to-nauvis) |
+| Terrain artwork | [Artwork inputs](../consumers/atlas/terrain.md#artwork-inputs) · [Transition selection](../consumers/atlas/terrain.md#transition-selection) · [Verified regions](../consumers/atlas/terrain.md#verified-regions) |
+| Maps and blueprints | [Marker and texture paths](../consumers/atlas.md#one-texture-reader-two-kinds-of-output) · [Blueprint cover and scene](../images/blueprint-rendering.svg) |
+| Controller consumers | [Sharing a development cluster](../clusterio.md#sharing-a-development-cluster) · [Preview and upload approval](../consumers/chat-relay.md#when-does-a-preview-become-an-upload) · [Destination icon example](../consumers/surface-export.md#a-gateway-to-nauvis) |
 | Icon sizes | [Export comparison](../images/export-comparison.svg) shows the capped catalog sizes. [Direct service reads](../graphics.md#icon-sizes) can return larger icons. |
 | Pack lifecycle | [Interactive walkthrough of six scenarios](../asset-library-lifecycle.html) · [Controller and service exchange](../images/build-host.svg) |
 

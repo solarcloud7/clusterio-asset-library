@@ -11,7 +11,7 @@ export function validSheetHeader(bytes) {
   return width > 0 && height > 0 && width * height <= maxPixels;
 }
 
-// Chat Relay's existing visual identity. File integrity hashes still use the exact bytes.
+// Visible-pixel digest for icon identity. File integrity hashes still use the exact bytes.
 export function pixelDigestV1(image) {
   let data = image.data;
   for (let i = 0; i < data.length; i += 4) {

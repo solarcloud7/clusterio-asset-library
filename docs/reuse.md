@@ -10,14 +10,14 @@ The image processor keeps recently used decoded pixels within a 64 MiB default c
 
 The local diagnostics channel `factorio-asset-library.operation` reports `render`, `hit` and `join` with the operation key, kind and inputs. A render starts work, a hit reuses a verified result, and a join waits for work in progress. Compare these events with the processor's completed encodes. Unchanged whole sheets bypass the processor. Downloads, verification reads and the application's final scene composition are separate costs.
 
-The [Atlas replay](../test/end-to-end/atlas-reuse.mjs) uses saved definitions and PNGs with a fixture in place of the game executable. Run it once per mode with Node 24, using a new private output directory each time.
+The [machine-report replay](../test/end-to-end/atlas-reuse.mjs) uses saved definitions and PNGs with a fixture in place of the game executable. Run it once per mode with Node 24, using a new private output directory each time.
 
 ```sh
 node test/end-to-end/atlas-reuse.mjs centered ANALYSIS STOCK_DUMP MODDED_DUMP .local/centered-run
 node test/end-to-end/atlas-reuse.mjs 32 ANALYSIS STOCK_DUMP MODDED_DUMP .local/32-run
 ```
 
-`ANALYSIS` contains the two Atlas machine reports under `0` and `1`, with original PNGs indexed by the SHA-256 of their reference. Both dump arguments name the matching data-raw JSON files. The replay verifies the input digests, starts an isolated service on loopback and reopens its storage in a fresh process. Keep the store, traces and the resulting Atlas manifests and PNGs private.
+`ANALYSIS` contains the two machine reports under `0` and `1`, with original PNGs indexed by the SHA-256 of their reference. Both dump arguments name the matching data-raw JSON files. The replay verifies the input digests, starts an isolated service on loopback and reopens its storage in a fresh process. Keep the store, traces and the resulting manifests and PNGs private.
 
 ## Offline catalog compatibility
 

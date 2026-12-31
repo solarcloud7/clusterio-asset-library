@@ -8,9 +8,9 @@ A direct reader opens a named service selection and pins a snapshot. A controlle
 
 ```mermaid
 flowchart LR
-    CR[Chat Relay example] --> C1[Shared Client]
-    AT[Atlas example] --> C2[Shared Client]
-    FG[Factograph example] --> C3[Shared Client]
+    CR[Icon consumer example] --> C1[Shared Client]
+    AT[Map renderer example] --> C2[Shared Client]
+    FG[Blueprint renderer example] --> C3[Shared Client]
 
     C1 --> L[Factorio Asset Library]
     C2 --> L
@@ -98,11 +98,11 @@ flowchart TD
 
 The offline APIs use local files. `openSources` exposes textures and `openCatalog` reads an existing publication. An explicit [offline export](../../README.md#export-an-entire-mod-pack) builds its own catalog. Neither reader selects a live service revision.
 
-## Chat Relay and approvals
+## Icon consumers and approvals
 
-A bot can call `getInventory` to compare visual digests, then request an exact type and name for a preview. A quality overlay changes the final image. The bot owns the overlay, permissions and approval record. It checks [freshness](10-revisions.md#before-an-external-action) before writing to Discord. See the [Chat Relay contract](../chat-relay.md).
+A consumer can call `getInventory` to compare visual digests, then request an exact type and name for a preview. A quality overlay changes the final image. The consumer owns the overlay, permissions and approval record. It checks [freshness](10-revisions.md#before-an-external-action) before writing externally. See the [controller icon contract](../chat-relay.md).
 
-## Atlas and drawing order
+## Map renderers and drawing order
 
 ```mermaid
 flowchart BT
@@ -118,8 +118,8 @@ flowchart BT
     style D fill:#214e78,color:#fff
 ```
 
-This example shows application drawing order. The service does not guarantee all of these layers. Atlas knows the visible terrain, train positions and topology. It can reuse prepared assets or read [complete textures](../consumers/atlas.md) where the selector lacks coverage.
+This example shows application drawing order. The service does not guarantee all of these layers. The renderer knows the visible terrain, train positions and topology. It can reuse prepared assets or read [complete textures](../consumers/atlas.md) where the selector lacks coverage.
 
-## Factograph and blueprint state
+## Blueprint renderers and blueprint state
 
 A blueprint can supply entity names and directions without live signal colors. The renderer chooses a preview convention or leaves the state unresolved. It can group equal requests and place returned pixels many times. The [blueprint guide](../consumers/blueprints.md) separates cover icons from scene rendering.

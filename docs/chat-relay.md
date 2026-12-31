@@ -1,20 +1,20 @@
-# Chat Relay controller contract
+# Controller icon consumer contract
 
-[Chat Relay usage](consumers/chat-relay.md) · [Add a consumer](consumers/integrating.md) · [Clusterio setup](clusterio.md)
+[Controller icon usage](consumers/chat-relay.md) · [Add a consumer](consumers/integrating.md) · [Clusterio setup](clusterio.md)
 
-Chat Relay’s `lib/graphics.ts` and [provider fixture](#shared-synthetic-fixture) define the behavior used here. New consumers can implement it through one package. Keep Discord state and approval policy in the bot.
+A controller plugin's image reader and the [provider fixture](#shared-synthetic-fixture) define the behavior used here. New consumers can implement it through one package. Keep application state and approval policy in the consumer.
 
 ## When artwork changes
 
 The [controller plugin](clusterio.md) follows the default pack. The [independent service](service.md) verifies retained files, resolves the definitions and prepares artwork on request. Clusterio's standard export is outside this path.
 
-The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](consumers/service.md#chat-relay) and [snapshot guards](architecture/10-revisions.md#before-an-external-action).
+The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](consumers/service.md#icons-and-visual-digests) and [snapshot guards](architecture/10-revisions.md#before-an-external-action).
 
-The provider contract covers the calls routed through it. Whether every Chat Relay view uses those calls depends on the bot. Separately, a manual Clusterio export or a consumer crop can repeat [work outside the service](architecture/08-processing.md#where-work-can-repeat).
+The provider contract covers the calls routed through it. Whether every consumer view uses those calls depends on the caller. Separately, a manual Clusterio export or a consumer crop can repeat [work outside the service](architecture/08-processing.md#where-work-can-repeat).
 
 ## Controller contract
 
-Start with [one connection](consumers/integrating.md#read-from-a-controller-plugin). Chat Relay already resolves the effective mod pack, so it selects `connection.forPack(packId)`. A plugin starting with an instance ID can use `connection.forInstance(instanceId)` instead. Listen for changes with `pack.onChange(refresh)`. Rebuild the inventory after a change and unsubscribe on shutdown.
+Start with [one connection](consumers/integrating.md#read-from-a-controller-plugin). A consumer that already resolves the effective mod pack selects `connection.forPack(packId)`. A plugin starting with an instance ID can use `connection.forInstance(instanceId)` instead. Listen for changes with `pack.onChange(refresh)`. Rebuild the inventory after a change and unsubscribe on shutdown.
 
 ```js
 export async function review(pack) {
@@ -47,23 +47,23 @@ git diff -- test/fixtures/chat-relay-v1.json
 pnpm test
 ```
 
-Chat Relay pins the published Asset Library package. To test an unpacked candidate instead, set `CHAT_RELAY_CHECKOUT` to a trusted Chat Relay checkout and run `pnpm run test:relay` from the Asset Library root. The check replaces the package link only in a temporary copy and verifies which library loads.
+A downstream consumer pins the published Asset Library package. To test an unpacked candidate against an external checkout instead, set `CHAT_RELAY_CHECKOUT` to that trusted checkout and run `pnpm run test:relay` from the Asset Library root. The check replaces the package link only in a temporary copy and verifies which library loads.
 
-To test the pinned package, run the focused test with Node 24 from the Chat Relay root.
+To test the pinned package in a consumer checkout, run its focused contract test with Node 24.
 
 ```sh
 pnpm install --frozen-lockfile
 pnpm exec vitest run test/lib/graphicsContract.test.ts
 ```
 
-The two-plugin integration test in `ci/graphics.test.mjs` uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the **Chat Relay** root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
+A two-plugin integration test uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](clusterio.md#setup). In PowerShell at the consumer root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
 
 ```powershell
 $env:GRAPHICS_CHECKOUT = 'C:\path\to\clusterio-asset-library'
 pnpm run test:graphics
 ```
 
-The command builds Chat Relay, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. It checks publication withdrawal, pack deletion and independence from Clusterio’s icon files.
+The command builds the consumer, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. It checks publication withdrawal, pack deletion and independence from Clusterio’s icon files.
 
 New integrations should use the [test kit](consumers/integrating.md#test-your-program), the [public types](../packages/asset-library/index.d.ts) and [connection tests](../test/connection.test.js). Use `{revision: "a2", seed: 41}` or `{packId: 43, seed: 42}` when calling `buildFixture(directory, options)` to vary iron plate pixels across revisions and packs. Use `{seed: 43}` to change pixels for the same revision.
 
@@ -73,8 +73,8 @@ New integrations should use the [test kit](consumers/integrating.md#test-your-pr
 | --- | --- |
 | Asset Library | Build twice and repack across sheet boundaries. Preserve named pixels, dimensions and aliases. Reject damaged hashes, missing sheets and invalid schemas. Verify startup, interrupted transfers, stale opens, removal, same-revision replacement and failed rebuilds over virtual links. |
 | Both | Delay pack A’s first read, switch revisions and then select B. Only current results may win. Finish a build after the initial scan and refresh without a restart. Repacking identical art must preserve bindings. |
-| Chat Relay without a catalog | Test an absent, disabled or failed provider and missing tiles. Expect text, no borrowed images and zero Discord writes, even with a valid Clusterio sheet present. |
-| Chat Relay image processing | Prepare 32, 56, 64 and 128 px tiles for 128 × 128 upload. Check all corners, alpha, lower-left quality placement, dimensions in new hashes and unchanged input buffers. Compare PNG and raw paths. |
-| Chat Relay review | Select all items, locations and qualities. Preview achievements and technologies. CLI and dashboard must show matching pixels. Keep paths and sheet coordinates private. A changed image requires fresh approval. Mock Discord and verify one approved upload per distinct new image, none on preview or refresh. |
+| Consumer without a catalog | Test an absent, disabled or failed provider and missing tiles. Expect text, no borrowed images and zero external writes, even with a valid Clusterio sheet present. |
+| Consumer image processing | Prepare 32, 56, 64 and 128 px tiles for 128 × 128 upload. Check all corners, alpha, lower-left quality placement, dimensions in new hashes and unchanged input buffers. Compare PNG and raw paths. |
+| Consumer review | Select all items, locations and qualities. Preview achievements and technologies. CLI and dashboard must show matching pixels. Keep paths and sheet coordinates private. A changed image requires fresh approval. Mock external writes and verify one approved upload per distinct new image, none on preview or refresh. |
 
 Use synthetic inputs for contract tests. The [other consumer guides](consumers/README.md) cover marker geometry, signal namespaces and destination icons.
