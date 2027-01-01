@@ -1,10 +1,25 @@
 {
   "name": "@solarcloud7/factorio-asset-service",
-  "private": true,
   "type": "module",
-  "version": "0.1.0",
+  "version": "0.10.1",
   "description": "Retain Factorio sources, resolve pack revisions and prepare artwork on demand.",
+  "keywords": [
+    "clusterio",
+    "factorio",
+    "clusterio-library",
+    "assets",
+    "service"
+  ],
   "engines": {"node": ">=24"},
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solarcloud7/clusterio-asset-library.git",
+    "directory": "packages/service"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "exports": {".": "./src/index.js", "./embedded": "./cli/embedded.js", "./packs": "./src/packs/dashboard.js"},
   "files": ["src", "cli"],
   "scripts": {"start": "node cli/main.js serve"},

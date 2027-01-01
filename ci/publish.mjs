@@ -3,7 +3,7 @@ import {execFileSync} from "node:child_process";
 import {createHash} from "node:crypto";
 import {appendFile, readFile} from "node:fs/promises";
 import {setTimeout as delay} from "node:timers/promises";
-import {published, registry, releaseDir, releaseTag, verifyRelease} from "./release.mjs";
+import {libraries, published, registry, releaseDir, releaseTag, verifyRelease} from "./release.mjs";
 
 const repo = "solarcloud7/clusterio-asset-library";
 const env = process.env;
@@ -63,25 +63,45 @@ function newer(candidate, current, channel) {
   return delta > 0n;
 }
 
+const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
 export function nextStep(release, metadata) {
   const {version, channel} = release;
-  const info = metadata["asset-library"];
-  if (published(release, "asset-library", info)) return "finalize";
-  assert.ok(newer(version, info["dist-tags"][channel], channel), "Refusing a channel downgrade");
-  return "publish";
+  let allPublished = true;
+  for (const key of libraries) {
+    const info = metadata[key];
+    if (published(release, key, info)) continue;
+    let current = info["dist-tags"][channel];
+    // npm points `latest` at the first publish even when it was a prerelease.
+    // Allow promoting the first stable version while keeping strict checks once any stable exists.
+    if (channel === "latest" && current !== undefined && !stableVersion.test(current)
+      && !Object.keys(info.versions ?? {}).some(v => stableVersion.test(v))) {
+      current = undefined;
+    }
+    assert.ok(newer(version, current, channel), `Refusing a channel downgrade for ${key}`);
+    allPublished = false;
+  }
+  return allPublished ? "finalize" : "publish";
 }
 
-function submit({channel, packages}) {
+export function submit(release, metadata = {}, runNpm = args => {
   const {GH_TOKEN, NODE_AUTH_TOKEN, NPM_TOKEN, ...npmEnv} = env;
-  const archive = `./${releaseDir}/${packages["asset-library"].file}`;
-  execFileSync("npm", ["publish", archive, "--ignore-scripts", "--access=public", "--provenance",
-    "--registry=https://registry.npmjs.org/", "--tag", channel], {stdio: "inherit", env: npmEnv});
+  execFileSync("npm", args, {stdio: "inherit", env: npmEnv});
+}) {
+  const {channel, packages} = release;
+  for (const key of libraries) {
+    if (metadata[key] && published(release, key, metadata[key])) continue;
+    const archive = `./${releaseDir}/${packages[key].file}`;
+    runNpm(["publish", archive, "--ignore-scripts", "--access=public", "--provenance",
+      "--registry=https://registry.npmjs.org/", "--tag", channel]);
+  }
 }
 
 // Only the initial check can authorize a write. Registry propagation retries are read-only.
 export async function publish(release, read, send, wait = delay, now = () => performance.now()) {
-  if (nextStep(release, await read(release)) === "finalize") return;
-  await send(release);
+  const initial = await read(release);
+  if (nextStep(release, initial) === "finalize") return;
+  await send(release, initial);
   const deadline = now() + 8 * 60_000;
   for (let attempt = 0; attempt <= 48; attempt++) {
     if (attempt) {
@@ -94,10 +114,12 @@ export async function publish(release, read, send, wait = delay, now = () => per
   throw new Error("Published version is not visible yet. Re-run failed jobs after registry propagation.");
 }
 
-function notesFor(release) {
-  const {name, integrity, shasum} = release.packages["asset-library"];
-  return `[${name}@${release.version}](https://www.npmjs.com/package/${name}/v/${release.version})\n\n`
-    + `- Integrity \`${integrity}\`\n- SHASUM \`${shasum}\``;
+export function notesFor(release) {
+  return libraries.map(key => {
+    const {name, integrity, shasum} = release.packages[key];
+    return `[${name}@${release.version}](https://www.npmjs.com/package/${name}/v/${release.version})\n\n`
+      + `- Integrity \`${integrity}\`\n- SHASUM \`${shasum}\``;
+  }).join("\n\n");
 }
 
 // Listing with write access also finds a draft left by an interrupted upload.
@@ -110,11 +132,17 @@ async function findRelease(tag, api) {
   }
 }
 
-export async function finalize(release, bytes, sha, api) {
+export async function finalize(release, assetsByKey, sha, api) {
   const {tag, channel} = release;
-  const {file, integrity} = release.packages["asset-library"];
-  assert.equal("sha512-" + createHash("sha512").update(bytes).digest("base64"), integrity);
-  const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+  const verified = [];
+  for (const key of libraries) {
+    const {file, integrity} = release.packages[key];
+    const bytes = assetsByKey?.[key];
+    assert.ok(Buffer.isBuffer(bytes), `Missing archive bytes for ${key}`);
+    assert.equal("sha512-" + createHash("sha512").update(bytes).digest("base64"), integrity);
+    const digest = "sha256:" + createHash("sha256").update(bytes).digest("hex");
+    verified.push({file, bytes, digest});
+  }
   const body = notesFor(release);
   const prerelease = channel !== "latest";
   const entry = await findRelease(tag, api) ?? await api("releases", "POST", {
@@ -123,18 +151,20 @@ export async function finalize(release, bytes, sha, api) {
   assert.ok(entry.tag_name === tag && entry.name === tag && entry.prerelease === prerelease
     && entry.body?.replaceAll("\r\n", "\n").trim() === body, "Inspect conflicting GitHub release");
   const path = "releases/" + entry.id;
-  let asset = entry.assets.find(item => item.name === file);
-  // GitHub can leave an empty placeholder when its upload server returns 502.
-  if (entry.draft && asset?.state === "starter" && asset.size === 0) {
-    await api("releases/assets/" + asset.id, "DELETE");
-    asset = undefined;
+  for (const {file, bytes, digest} of verified) {
+    let asset = entry.assets.find(item => item.name === file);
+    // GitHub can leave an empty placeholder when its upload server returns 502.
+    if (entry.draft && asset?.state === "starter" && asset.size === 0) {
+      await api("releases/assets/" + asset.id, "DELETE");
+      asset = undefined;
+    }
+    if (!asset) {
+      assert.ok(entry.draft, `Published release lacks the tested archive ${file}`);
+      asset = await api(path + "/assets?name=" + file, "POST", bytes);
+    }
+    assert.ok(asset.name === file && asset.state === "uploaded" && asset.size === bytes.length
+      && asset.digest === digest, `GitHub archive mismatch for ${file}`);
   }
-  if (!asset) {
-    assert.ok(entry.draft, "Published release lacks the tested archive");
-    asset = await api(path + "/assets?name=" + file, "POST", bytes);
-  }
-  assert.ok(asset.name === file && asset.state === "uploaded" && asset.size === bytes.length
-    && asset.digest === digest, "GitHub archive mismatch");
   if (!entry.draft) return entry;
   const result = await api(path, "PATCH", {draft: false});
   assert.ok(result.tag_name === tag && !result.draft, "GitHub release is still a draft");
@@ -151,8 +181,10 @@ if (import.meta.main) {
     await publish(release, registry, submit);
   } else {
     assert.equal(nextStep(release, await registry(release)), "finalize", "Verify npm before creating a release");
-    const bytes = await readFile(releaseDir + "/" + release.packages["asset-library"].file);
-    const result = await finalize(release, bytes, env.GITHUB_SHA, github);
+    const assetsByKey = Object.fromEntries(await Promise.all(
+      libraries.map(async key => [key, await readFile(releaseDir + "/" + release.packages[key].file)]),
+    ));
+    const result = await finalize(release, assetsByKey, env.GITHUB_SHA, github);
     console.log(result.html_url);
   }
   await appendFile(env.GITHUB_STEP_SUMMARY, notesFor(release) + "\n");

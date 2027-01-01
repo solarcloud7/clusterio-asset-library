@@ -6,9 +6,9 @@ Start with the [architecture overview](docs/architecture/README.md#what-runs-whe
 
 | Workspace | Responsibility |
 |---|---|
-| [service](packages/service) | Private server, source registration, storage, definitions, coverage, frame selection and image processing |
-| [asset-library](packages/asset-library) | The single public npm dependency, shared service client and existing offline APIs |
-| [plugin](packages/plugin) | Clusterio controller integration, configuration and management commands |
+| [service](packages/service) | Standalone asset service (`@solarcloud7/factorio-asset-service`), source registration, storage, definitions, coverage, frame selection and image processing |
+| [asset-library](packages/asset-library) | Shared reader library (`@solarcloud7/clusterio-asset-library`), service client and offline APIs |
+| [plugin](packages/plugin) | Clusterio controller plugin (`@solarcloud7/clusterio-asset-library-plugin`), configuration and management commands |
 | [capture](packages/capture) | Private, independent Factorio reference captures |
 
 ## Use it with Clusterio

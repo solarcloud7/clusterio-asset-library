@@ -7,7 +7,7 @@ import {pathToFileURL} from "node:url";
 import {libraries, normalizeGzip, saveTested} from "./release.mjs";
 
 const workspace = await mkdtemp(join(tmpdir(), "graphics-package-"));
-const packages = [...libraries, "plugin", "capture", "service"];
+const packages = [...libraries, "capture"];
 const json = async path => JSON.parse(await readFile(path, "utf8"));
 
 function pnpm(cwd, args, stdio = "inherit") {
@@ -30,7 +30,7 @@ try {
     const {name, version} = await json(path);
     versions.set(name, version);
   }
-  for (const file of ["package.json", "packages/plugin/package.json", "packages/capture/package.json", "packages/service/package.json"]) assert.equal((await json(file)).private, true);
+  for (const file of ["package.json", "packages/capture/package.json"]) assert.equal((await json(file)).private, true);
   pnpm(workspace, ["install", "--prefer-offline", "--frozen-lockfile", "--ignore-scripts"]);
 
   for (const pkg of packages) {
