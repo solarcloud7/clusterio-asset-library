@@ -663,6 +663,16 @@ test("failureLog ignores stale pre-recovery outages without hiding new outages",
   assert.equal(log[2][0], "warn");
 });
 
+test("failureLog does not let a healthy worked() suppress a concurrent brand-new outage", () => {
+  const {log, logger} = recorder(), failures = failureLog(logger);
+  const outage = Object.assign(new TypeError("fetch failed"), {code: "UNREACHABLE", cause: {code: "ECONNREFUSED"}});
+  const since = failures.generation();
+  failures.worked("status");
+  failures.failed("synchronization", outage, "synchronization", since);
+  assert.equal(log.length, 1);
+  assert.equal(log[0][0], "warn");
+});
+
 test("a token that is refused withdraws the artwork, and it returns by itself", {timeout: 60_000}, async t => {
   const f = await packFixture(t, {items, ...still}), {fetch} = globalThis;
   await f.available();

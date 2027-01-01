@@ -96,9 +96,11 @@ export function failureLog(logger) {
   }
 
   function answered() {
-    answeredCount++;
     const back = end(({outage}) => outage);
-    if (back) logger.info("The Asset Library can be reached again.");
+    if (back) {
+      answeredCount++;
+      logger.info("The Asset Library can be reached again.");
+    }
     return back;
   }
 
