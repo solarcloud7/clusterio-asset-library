@@ -1,7 +1,9 @@
 // Universal consumer-agnostic entity picture selector driven solely by a resolved Factorio prototype.
 import {pictureBounds} from "../images/layers.js";
+import {natural} from "../machines/frames.js";
 import {machineDirections, machinePicture} from "../machines/index.js";
 import {hasArt, leftovers} from "../machines/leftovers.js";
+import {drawing, flag, optionGaps} from "../machines/options.js";
 import {entityOrder} from "../machines/order.js";
 import {
   cardinalDirections,
@@ -167,8 +169,25 @@ export function entityDirections(prototype) {
   }
 }
 
+const entityOptionRules = {
+  ...drawing,
+  direction: [value => natural(value) && value < 16, "invalid-direction"],
+  variation: [natural, "invalid-frame"],
+  frame: [natural, "invalid-frame"],
+  ghost: [flag, "invalid-flag"],
+  connections: [value => value !== null && typeof value === "object" && !Array.isArray(value), "invalid-connections"],
+};
+
 function selectEntity(proto, options) {
+  const optGaps = optionGaps(options, entityOptionRules);
+  if (optGaps.length) {
+    return {layers: [], bounds: null, gaps: optGaps, excluded: []};
+  }
   const direction = options.direction ?? 0;
+  const allowedDirs = entityDirections(proto);
+  if (!allowedDirs.includes(direction)) {
+    return {layers: [], bounds: null, gaps: [{path: "direction", reason: "invalid-direction"}], excluded: []};
+  }
   const frame = options.frame ?? 0;
   const variation = options.variation ?? 0;
   const c = createCollector({
@@ -267,7 +286,7 @@ function selectEntity(proto, options) {
       break;
     case "wall":
       if (record(proto.pictures)) {
-        c.visit(proto.pictures.single, "pictures.single");
+        c.visit(proto.pictures.single, "pictures.single", {variationList: true});
         for (const k of Object.keys(proto.pictures)) {
           if (k !== "single" && hasArt(proto.pictures[k])) c.exclude("pictures." + k, "connections");
         }
@@ -452,8 +471,8 @@ function selectEntity(proto, options) {
       }
       break;
     default:
-      if (proto.picture) c.visit(proto.picture, "picture");
-      else if (proto.pictures) c.visit(proto.pictures, "pictures");
+      if (proto.picture) c.visit(proto.picture, "picture", {variationList: true});
+      else if (proto.pictures) c.visit(proto.pictures, "pictures", {variationList: true});
       else if (proto.sprites) c.visit(proto.sprites, "sprites");
       else if (proto.animation) c.visit(proto.animation, "animation", {frame: 0});
       else c.gap("picture", "missing-graphics");
@@ -481,7 +500,8 @@ export function entityPicture(prototype, options = {}) {
     return {layers: [], bounds: null, gaps: [{path: "ghost", reason: "unsupported-ghost"}], excluded: []};
   }
   if (shouldDelegateToMachines(prototype, options)) {
-    return machinePicture(prototype, options);
+    const {variation, ...machineOptions} = options;
+    return machinePicture(prototype, machineOptions);
   }
   return selectEntity(prototype, options);
 }

@@ -120,12 +120,13 @@ test("entityPicture preserves full 66x76 construction-robot bounds and strips un
   const inserter = {
     type: "inserter",
     name: "inserter",
-    platform_picture: {sheet: {filename: "__base__/plat.png", width: 105, height: 79, scale: 0.5, frames: 4}},
+    platform_picture: {sheet: {filename: "__base__/plat.png", width: 105, height: 79, scale: 0.5}},
     hand_base_picture: {filename: "__base__/hb.png", width: 32, height: 136, scale: 0.5},
     hand_base_shadow: {filename: "__base__/hbs.png", width: 32, height: 136, scale: 0.5},
     hand_closed_shadow: {filename: "__base__/hcs.png", width: 72, height: 164, scale: 0.5},
     hand_open_shadow: {filename: "__base__/hos.png", width: 72, height: 164, scale: 0.5},
   };
+  // Omitting `frames` on Sprite4Way sheets must still index all 4 columns (S=0, W=1, N=2, E=3).
   const insPic = entityPicture(inserter, {direction: 8});
   assert.deepEqual(insPic.gaps, []);
   assert.equal(insPic.layers.length, 1);
@@ -138,14 +139,59 @@ test("entityPicture preserves full 66x76 construction-robot bounds and strips un
   }
 });
 
+test("entityPicture selects variation arrays, validates options/directions, and strips variation when delegating", () => {
+  const simple = {
+    type: "simple-entity",
+    name: "rock",
+    pictures: [
+      {filename: "__base__/rock-0.png", width: 64, height: 64, scale: 0.5},
+      {filename: "__base__/rock-1.png", width: 64, height: 64, scale: 0.5},
+    ],
+  };
+  const v0 = entityPicture(simple, {variation: 0});
+  const v1 = entityPicture(simple, {variation: 1});
+  assert.equal(v0.layers.length, 1);
+  assert.equal(v0.layers[0].filename, "__base__/rock-0.png");
+  assert.equal(v1.layers.length, 1);
+  assert.equal(v1.layers[0].filename, "__base__/rock-1.png");
+
+  const badOpt = entityPicture(simple, /** @type {any} */ ({bogusOption: true}));
+  assert.equal(badOpt.layers.length, 0);
+  assert.equal(badOpt.gaps[0].reason, "unknown-option");
+
+  const badDir = entityPicture({
+    type: "display-panel",
+    name: "display-panel",
+    sprites: {
+      north: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
+      east: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
+      south: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
+      west: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
+    },
+  }, {direction: 2});
+  assert.equal(badDir.layers.length, 0);
+  assert.equal(badDir.gaps[0].reason, "invalid-direction");
+
+  const delegated = entityPicture({
+    type: "assembling-machine",
+    name: "assembler",
+    graphics_set: {animation: {filename: "__base__/asm.png", width: 64, height: 64, scale: 0.5}},
+  }, {variation: 0});
+  assert.deepEqual(delegated.gaps, []);
+  assert.equal(delegated.layers.length, 1);
+});
+
 test("entityPicture handles apply_projection, radar integration_patch, array base_visualisation, and artillery shift", () => {
-  const carProj = entityPicture({
+  const carProto = {
     type: "car",
     name: "car",
     animation: {layers: [{filename: "__base__/car.png", width: 100, height: 100, direction_count: 64, line_length: 8, scale: 0.5}]},
-  }, {direction: 2});
-  // With apply_projection defaulting to true, d2 (45 deg) projects to index 6 (not 8).
-  assert.equal(carProj.layers[0].region.left, 6 * 100);
+  };
+  // With apply_projection defaulting to true, d2 (45 deg) projects to index 6 and d6 to index 26.
+  assert.equal(entityPicture(carProto, {direction: 2}).layers[0].region.left, 6 * 100);
+  const d6 = entityPicture(carProto, {direction: 6}).layers[0].region;
+  assert.equal(d6.left, (26 % 8) * 100);
+  assert.equal(d6.top, Math.floor(26 / 8) * 100);
 
   const radarNoProj = entityPicture({
     type: "radar",
@@ -221,6 +267,9 @@ test("entityPicture handles logistic-container robot_door, leftovers, and ghosts
 test("fencePass classifies deck and ramp fence passes from prototype render layers", () => {
   assert.equal(fencePass("elevated-straight-rail", 4, 0, {}), "back");
   assert.equal(fencePass("elevated-straight-rail", 4, 1, {}), "front");
+  assert.equal(fencePass("rail-ramp", 4, 0, {}), "back");
+  assert.equal(fencePass("rail-ramp", 4, 1, {}), "front");
+  assert.equal(fencePass("rail-ramp", 0, 1, {}), "back");
   assert.equal(fencePass("rail-ramp", 4, 0, {
     fence_pictures: {back_fence_render_layer: "lower-object-above-shadow", front_fence_render_layer: "object"},
   }), "back");
@@ -230,10 +279,11 @@ test("fencePass classifies deck and ramp fence passes from prototype render laye
   assert.throws(() => fencePass("elevated-straight-rail", 0, 2, {}), RangeError);
 });
 
-test("verifyRenderedImage rejects invalid or empty renders before touching cache disk", async () => {
+test("verifyRenderedImage rejects bad dimensions/length and allows empty icons unless disallowed", async () => {
   assert.throws(() => verifyRenderedImage({width: 0, height: 0, data: new Uint8Array(0)}, 0));
   assert.throws(() => verifyRenderedImage({width: 4, height: 4, data: new Uint8Array(12)}, 4));
-  assert.throws(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2));
+  assert.doesNotThrow(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2));
+  assert.throws(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2, {allowEmpty: false}));
 
   const dir = await mkdtemp(join(tmpdir(), "asset-cache-gate-"));
   const cacheDir = await mkdtemp(join(tmpdir(), "asset-cache-store-"));
@@ -248,9 +298,9 @@ test("verifyRenderedImage rejects invalid or empty renders before touching cache
       cache.materialize({key: "a".repeat(64), size: 2}, async () => ({
         width: 2,
         height: 2,
-        data: new Uint8Array(16), // all transparent
+        data: new Uint8Array(8), // truncated RGBA buffer
       })),
-      /fully-transparent/,
+      /RGBA buffer length/,
     );
     assert.deepEqual(await readdir(join(cacheDir, "objects")), []);
     assert.deepEqual(await readdir(join(cacheDir, "recipes")), []);

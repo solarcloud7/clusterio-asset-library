@@ -27,14 +27,21 @@ const atOrAboveElevatedObject = new Set([
 /**
  * Return whether an elevated rail or ramp fence side sorts behind ("back") or in front of ("front")
  * elevated rolling stock ("elevated-object"), derived from the prototype's fence_pictures render layers.
+ * `sideIndex`: 0 for `side_A`, 1 for `side_B`. On horizontal rail-ramps (direction 4 or 12), `side_B`
+ * draws in front of rolling stock unless overridden by `fence_pictures.front_fence_render_layer`.
  */
 export function fencePass(type, direction, sideIndex, prototype) {
   requireLayout(sideIndex === 0 || sideIndex === 1, "fence side index");
   const fences = prototype?.fence_pictures;
   const fallbackLayer = sideIndex === 0 ? "elevated-lower-object" : "elevated-higher-object";
+  const horizontalRamp = type === "rail-ramp" && (direction === 4 || direction === 12);
   const layer = type === "rail-ramp"
-    ? (sideIndex === 0 ? (fences?.back_fence_render_layer ?? "lower-object-above-shadow") : (fences?.front_fence_render_layer ?? "object"))
-    : (sideIndex === 0 ? (fences?.back_fence_render_layer ?? fallbackLayer) : (fences?.front_fence_render_layer ?? fallbackLayer));
+    ? (sideIndex === 0
+      ? (fences?.back_fence_render_layer ?? "lower-object-above-shadow")
+      : (fences?.front_fence_render_layer ?? (horizontalRamp ? "elevated-higher-object" : "object")))
+    : (sideIndex === 0
+      ? (fences?.back_fence_render_layer ?? fallbackLayer)
+      : (fences?.front_fence_render_layer ?? fallbackLayer));
   if (belowElevatedObject.has(layer)) return "back";
   if (atOrAboveElevatedObject.has(layer)) return "front";
   throw new RangeError("Unsupported rail layout: fence render layer " + layer);

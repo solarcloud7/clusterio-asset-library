@@ -3,6 +3,7 @@ import {color, layerRoleForPath, sheetCell, sheetOf, specialEffect} from "../ima
 import {crop, positive} from "../machines/frames.js";
 import {headings} from "../machines/idle.js";
 import {renderLayers} from "../machines/order.js";
+import {camera} from "../vehicles/sheets.js";
 
 const zero = [0, 0];
 export const cardinalDirections = Object.freeze([0, 4, 8, 12]);
@@ -11,8 +12,6 @@ export const sixteenDirections = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 export const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
 export const pair = value => Array.isArray(value) ? value : [value?.x, value?.y];
 export const vector = v => Array.isArray(v) && v.length === 2 && Number.isFinite(v[0]) && Number.isFinite(v[1]);
-
-const compass4 = ["north", "east", "south", "west"];
 
 function stripeRegion(stripes, index, sheet) {
   if (!Array.isArray(stripes)) return undefined;
@@ -40,7 +39,7 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
   if (!positive(dirCount) || !positive(frameCount) || !positive(sheetFrames) || !positive(variationCount)) return "invalid-geometry";
 
   // Non-rotated, non-sheet-frame, single-variation sprites reuse the full machine frame cropper directly.
-  if (dirCount === 1 && sheetFrames === 1 && variationCount === 1) {
+  if (sheetFrame === undefined && dirCount === 1 && sheetFrames === 1 && variationCount === 1) {
     return crop(sprite, frame);
   }
 
@@ -49,8 +48,8 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
 
   let cellIndex = 0;
   let totalFrames = frameCount;
-  if (sheetFrame !== undefined && sheetFrames > 1) {
-    cellIndex = sheetFrame % sheetFrames;
+  if (sheetFrame !== undefined) {
+    cellIndex = sheetFrames > 1 ? sheetFrame % sheetFrames : sheetFrame;
     totalFrames = 1;
   } else if (dirCount === 1 && sheetFrames === 1 && variationCount > 1) {
     cellIndex = variation % variationCount;
@@ -61,10 +60,10 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
     const maxAngle = backEqualsFront ? 8 : 16;
     const wrapped = backEqualsFront ? direction % 8 : direction % 16;
     const angle = wrapped * 2 * Math.PI / maxAngle;
-    // Factorio projects 3D orientation through the camera pitch unless apply_projection is false.
+    // Factorio projects 3D orientation through the 45-degree camera pitch unless apply_projection is false.
     const projected = sprite.apply_projection === false
       ? angle
-      : Math.atan2(Math.sin(angle), Math.cos(angle) / Math.SQRT1_2);
+      : Math.atan2(Math.sin(angle) * camera, Math.cos(angle));
     const norm = ((projected / (2 * Math.PI)) % 1 + 1) % 1;
     const scaled = norm * dirCount;
     const dirIndex = ccw ? (dirCount - Math.round(scaled)) % dirCount : Math.round(scaled) % dirCount;
@@ -75,7 +74,13 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
     totalFrames = Math.max(frameCount, sheetFrames);
   }
 
-  const columns = sprite.line_length || (dirCount * frameCount > 1 ? dirCount * frameCount : Math.max(sheetFrames, variationCount));
+  const columns = sprite.line_length || (
+    sheetFrame !== undefined
+      ? Math.max(sheetFrames, sheetFrame + 1)
+      : dirCount * frameCount > 1
+        ? dirCount * frameCount
+        : Math.max(sheetFrames, variationCount)
+  );
   if (!positive(columns)) return "invalid-geometry";
 
   if (sprite.stripes !== undefined) {
@@ -192,6 +197,10 @@ export function createCollector({direction = 0, frame = 0, variation = 0, pixels
     if (node === undefined || node === null) return;
     if (Array.isArray(node)) {
       if (!node.length) return gap(path, "empty-layers");
+      if (ctx.variationList) {
+        const idx = variation % node.length;
+        return visit(node[idx], `${path}[${idx}]`, {...ctx, variationList: false});
+      }
       for (const [i, child] of node.entries()) visit(child, path + "[" + i + "]", ctx);
       return;
     }
@@ -201,29 +210,26 @@ export function createCollector({direction = 0, frame = 0, variation = 0, pixels
     const hasHeading = headings.some(k => Object.hasOwn(node, k));
     if (hasHeading) {
       const side = headings[Math.floor((dir % 16) / 2)] ?? "north";
-      const chosen = Object.hasOwn(node, side)
-        ? side
-        : Object.hasOwn(node, "north")
-          ? "north"
-          : compass4.find(k => Object.hasOwn(node, k));
-      if (!chosen) return gap(path, "missing-direction");
+      const chosen = Object.hasOwn(node, side) ? side : null;
+      if (!chosen) return gap(path + "." + side, "missing-direction");
       for (const other of headings) {
         if (other !== chosen && Object.hasOwn(node, other)) exclude(path + "." + other, "direction");
       }
-      return visit(node[chosen], path + "." + chosen, ctx);
+      return visit(node[chosen], path + "." + chosen, {...ctx, variationList: false});
     }
 
     if (Object.hasOwn(node, "layers")) {
       return visit(node.layers, path + ".layers", {
         ...ctx,
+        variationList: false,
         renderLayer: node.render_layer ?? ctx.renderLayer,
       });
     }
     if (Object.hasOwn(node, "sheets")) {
-      return visit(node.sheets, path + ".sheets", ctx);
+      return visit(node.sheets, path + ".sheets", {...ctx, variationList: false});
     }
     if (Object.hasOwn(node, "sheet")) {
-      return visit(node.sheet, path + ".sheet", ctx);
+      return visit(node.sheet, path + ".sheet", {...ctx, variationList: false});
     }
     const isLeaf = Object.hasOwn(node, "filename") || Object.hasOwn(node, "filenames") || Object.hasOwn(node, "stripes");
     if (isLeaf) return place(node, path, ctx);

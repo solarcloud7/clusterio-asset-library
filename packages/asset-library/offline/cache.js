@@ -60,9 +60,11 @@ function versions(game, mods) {
 
 /**
  * Verify a rendered RGBA tile before writing it into the persistent cache.
- * Rejects invalid dimensions, mismatched buffer length, or fully transparent empty renders.
+ * Rejects invalid dimensions and mismatched RGBA buffer lengths. Rejects fully
+ * transparent renders when `allowEmpty` is false (callers supplying a legitimate
+ * empty prototype icon should leave `allowEmpty` true).
  */
-export function verifyRenderedImage(image, size) {
+export function verifyRenderedImage(image, size, {allowEmpty = true} = {}) {
   if (!image || !Number.isInteger(image.width) || !Number.isInteger(image.height)
     || image.width !== size || image.height !== size || size <= 0) {
     throw new Error("Refusing to cache image with invalid dimensions");
@@ -71,15 +73,17 @@ export function verifyRenderedImage(image, size) {
   if (!image.data || image.data.length !== expectedBytes) {
     throw new Error("Refusing to cache image with invalid RGBA buffer length");
   }
-  let hasVisiblePixel = false;
-  for (let i = 3; i < image.data.length; i += 4) {
-    if (image.data[i] !== 0) {
-      hasVisiblePixel = true;
-      break;
+  if (!allowEmpty) {
+    let hasVisiblePixel = false;
+    for (let i = 3; i < image.data.length; i += 4) {
+      if (image.data[i] !== 0) {
+        hasVisiblePixel = true;
+        break;
+      }
     }
-  }
-  if (!hasVisiblePixel) {
-    throw new Error("Refusing to cache empty fully-transparent rendered image");
+    if (!hasVisiblePixel) {
+      throw new Error("Refusing to cache empty fully-transparent rendered image");
+    }
   }
 }
 
