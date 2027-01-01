@@ -7,12 +7,14 @@ import {dirname, join} from "node:path";
 import {parse} from "yaml";
 import {test} from "node:test";
 import {gzipSync, gunzipSync} from "node:zlib";
-import {inspect, normalizeGzip, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
-import {checkCandidate, checkPromotionContext, finalize, nextStep, publish} from "../ci/publish.mjs";
+import {inspect, libraries, normalizeGzip, published, releaseTag, validateLibrary, registry} from "../ci/release.mjs";
+import {checkCandidate, checkPromotionContext, finalize, nextStep, notesFor, publish, submit} from "../ci/publish.mjs";
 import {latestStableVersion, nextBetaVersion, nextCanaryVersion, nextStableVersion, parseStableVersion, repackLibraryTarball, resolveTargetVersion} from "../ci/promote.mjs";
 
 const release = {...releaseTag("v1.2.3"), packages: {
-  "asset-library": {name: "@solarcloud7/clusterio-asset-library", file: "asset-library.tgz", integrity: "sha512-first", shasum: "hash"},
+  "asset-library": {name: "@solarcloud7/clusterio-asset-library", file: "asset-library.tgz", integrity: "sha512-first", shasum: "hash1"},
+  service: {name: "@solarcloud7/factorio-asset-service", file: "service.tgz", integrity: "sha512-second", shasum: "hash2"},
+  plugin: {name: "@solarcloud7/clusterio-asset-library-plugin", file: "plugin.tgz", integrity: "sha512-third", shasum: "hash3"},
 }};
 const {tag, version, packages} = release;
 
@@ -31,11 +33,11 @@ test("Windows and Linux pack identical gzip bytes before smoke testing", () => {
 });
 
 function metadata(...live) {
-  return Object.fromEntries(Object.entries(packages).map(([key, {name, integrity}]) => {
+  return Object.fromEntries(Object.entries(packages).map(([key, {name, integrity, shasum}]) => {
     const info = {name, "dist-tags": {latest: "1.2.2"}, versions: {}};
     if (live.includes(key)) {
       info["dist-tags"].latest = version;
-      info.versions[version] = {name, version, dist: {integrity, shasum: "hash"}};
+      info.versions[version] = {name, version, dist: {integrity, shasum}};
     }
     return [key, info];
   }));
@@ -51,19 +53,60 @@ test("tags select explicit stable and prerelease channels", () => {
   }
 });
 
-test("only the single public library with exact files and dependencies qualifies", async () => {
-  for (const key of Object.keys(packages)) {
-    const pkg = JSON.parse(await readFile(new URL(`../packages/${key}/package.json`, import.meta.url)));
-    const paths = [...pkg.files, "package.json"];
+const serviceSamplePaths = [
+  "package.json", "cli/embedded.js", "cli/main.js", "src/index.js",
+  "src/definitions/rail-ids.lua", "src/packs/dashboard.js",
+];
+const pluginSamplePaths = [
+  "package.json", "index.js", "ctl.js", "controller/index.js",
+  "web/index.jsx", "dist/web/manifest.json", "dist/web/static/plugin-abc.js", "dist/web/static/plugin-abc.js.map",
+];
+
+function resolvedPkg(raw) {
+  const dependencies = Object.fromEntries(Object.entries(raw.dependencies ?? {})
+    .map(([name, range]) => [name, range === "workspace:*" ? raw.version : range]));
+  return {...raw, dependencies};
+}
+
+test("all three lockstep packages validate manifests, files, keywords, scripts, and dependencies", async () => {
+  assert.deepEqual(libraries, ["asset-library", "service", "plugin"]);
+  for (const key of libraries) {
+    const raw = JSON.parse(await readFile(new URL(`../packages/${key}/package.json`, import.meta.url)));
+    const pkg = resolvedPkg(raw);
+    const paths = key === "asset-library" ? [...pkg.files, "package.json"]
+      : key === "service" ? serviceSamplePaths : pluginSamplePaths;
     const check = (changes, files = paths) => validateLibrary(key, {...pkg, ...changes}, files, pkg.version);
     check({});
-    for (const changes of [{name: "@solarcloud7/clusterio-asset-library-plugin"}, {private: true}, {scripts: {}}, {version: "bad"}]) {
-      assert.throws(() => check(changes));
+    for (const changes of [
+      {name: "@solarcloud7/wrong-name"},
+      {private: true},
+      {version: "bad"},
+      {publishConfig: {access: "restricted"}},
+      {scripts: {postinstall: "echo bad"}},
+      {scripts: {prepare: "echo bad"}},
+      {keywords: ["clusterio"]},
+      {dependencies: {other: "workspace:*"}},
+    ]) {
+      assert.throws(() => check(changes), `expected ${key} to reject ${JSON.stringify(changes)}`);
     }
-    assert.throws(() => check({}, [...paths, "extra.js"]));
-    assert.throws(() => check({}, paths.slice(1)));
-    assert.throws(() => check({dependencies: {other: "workspace:*"}}));
-    assert.throws(() => check({exports: {".": "./internal.js"}}));
+    if (key === "plugin") {
+      assert.throws(() => check({keywords: ["clusterio", "factorio", "clusterio-library"]}));
+      assert.throws(() => check({peerDependencies: {}}));
+      assert.throws(() => check({}, paths.filter(p => !p.startsWith("dist/web/static/"))));
+      assert.throws(() => check({}, [...paths, "vite.config.js"]));
+    } else {
+      assert.throws(() => check({keywords: ["clusterio", "factorio", "clusterio-library", "clusterio-plugin"]}));
+      assert.throws(() => check({exports: {".": "./internal.js"}}));
+      assert.throws(() => check({}, [...paths, "extra.txt"]));
+    }
+    if (key === "asset-library") {
+      assert.throws(() => check({scripts: {}}));
+      assert.throws(() => check({}, paths.slice(1)));
+    }
+    if (key === "service") {
+      assert.throws(() => check({}, paths.filter(p => p !== "src/definitions/rail-ids.lua")));
+      assert.throws(() => check({dependencies: {...pkg.dependencies, "@solarcloud7/clusterio-asset-library": "0.0.1"}}));
+    }
   }
 });
 
@@ -119,8 +162,15 @@ function assertPromotionGuard(name, job) {
 test("only main dispatch can promote the tested artifact through both approvals", async () => {
   const [ci, workflow] = await Promise.all(["ci", "publish"].map(async name =>
     parse(await readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8"))));
-  const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
-  assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
+  for (const key of libraries) {
+    const pkg = JSON.parse(await readFile(new URL(`../packages/${key}/package.json`, import.meta.url)));
+    assert.equal(pkg.repository.url, `git+https://github.com/${context.GITHUB_REPOSITORY}.git`);
+    assert.equal(pkg.repository.directory, `packages/${key}`);
+  }
+  const archiveStep = ci.jobs.package.steps.find(step => step.id === "archive");
+  for (const file of ["asset-library.tgz", "service.tgz", "plugin.tgz", "release.json"]) {
+    assert.ok(archiveStep.with.path.includes("dist/asset-library/" + file), "CI archive missing " + file);
+  }
   assert.deepEqual(Object.keys(workflow.on).sort(), ["push", "workflow_dispatch"]);
   assert.deepEqual(workflow.on.push, {branches: ["main"]});
   assert.deepEqual(workflow.on.workflow_dispatch.inputs.bump.options, ["patch", "minor", "major"]);
@@ -182,6 +232,10 @@ test("only main dispatch can promote the tested artifact through both approvals"
     assert.equal(npm.environment, "npm-publish");
     assert.deepEqual(npm.permissions, {contents: "read", "id-token": "write"});
     assert.equal(artifact(npm), expression("needs.checks.outputs.artifact_id"));
+    const uploadStep = npm.steps.find(step => step.id === "upload-" + (channel === "beta" ? "beta" : "prod"));
+    for (const file of ["asset-library.tgz", "service.tgz", "plugin.tgz", "release.json"]) {
+      assert.ok(uploadStep.with.path.includes("dist/asset-library/" + file), `${channel} upload missing ${file}`);
+    }
     assert.deepEqual(github.needs, ["plan-promotion", "publish-" + channel]);
     assert.deepEqual(github.permissions, {contents: "write"});
     assert.equal(artifact(github), expression("needs.publish-" + channel + ".outputs.artifact_id"));
@@ -222,9 +276,10 @@ test("promotion helpers validate versions, increment betas, and require main wor
   }
 });
 
-test("a published version must match both hashes, identity and channel", async t => {
+test("a published version must match hashes, identity, channel, and handle HTTP 404 for first publish", async t => {
   assert.equal(nextStep(release, metadata()), "publish");
-  assert.equal(nextStep(release, metadata("asset-library")), "finalize");
+  assert.equal(nextStep(release, metadata("asset-library")), "publish");
+  assert.equal(nextStep(release, metadata("asset-library", "service", "plugin")), "finalize");
   for (const mutate of [
     info => { info.versions[version].dist.integrity = "wrong"; },
     info => { info.versions[version].dist.shasum = "wrong"; },
@@ -232,12 +287,28 @@ test("a published version must match both hashes, identity and channel", async t
     info => { info.versions[version].version = "wrong"; },
     info => { info["dist-tags"].latest = "other"; },
   ]) {
-    const result = metadata("asset-library");
-    mutate(result["asset-library"]);
+    const result = metadata("asset-library", "service", "plugin");
+    mutate(result.plugin);
     assert.throws(() => nextStep(release, result));
   }
   t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 404}));
-  await assert.rejects(registry(release), /404/);
+  const firstPublish = await registry(release);
+  for (const key of libraries) {
+    assert.deepEqual(firstPublish[key], {name: packages[key].name, "dist-tags": {}, versions: {}, unpublished: true});
+    assert.equal(published(release, key, firstPublish[key]), false);
+  }
+  assert.equal(nextStep(release, firstPublish), "publish");
+
+  t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 500}));
+  await assert.rejects(registry(release), /500/);
+});
+
+test("partial-publish resume publishes only remaining packages in strict lockstep order", () => {
+  const partial = metadata("asset-library");
+  assert.equal(nextStep(release, partial), "publish");
+  const publishedArchives = [];
+  submit(release, partial, args => publishedArchives.push(args[1]));
+  assert.deepEqual(publishedArchives, ["./dist/asset-library/service.tgz", "./dist/asset-library/plugin.tgz"]);
 });
 
 test("old or conflicting tags cannot downgrade any npm channel", () => {
@@ -258,7 +329,7 @@ test("old or conflicting tags cannot downgrade any npm channel", () => {
 
 test("a lost npm response or a late registry update never triggers a second publish", async () => {
   let attempts = 0, visible = false;
-  const read = async () => visible ? metadata("asset-library") : metadata();
+  const read = async () => visible ? metadata("asset-library", "service", "plugin") : metadata();
   await assert.rejects(publish(release, read, () => {
     attempts++;
     visible = true;
@@ -309,43 +380,70 @@ test("a promotion checks main history and refuses an existing tag on another com
   for (const change of [{head: "moved"}, {existing: "other"}, {ancestor: false}]) assert.throws(() => check(change));
 });
 
-test("beta and production repack the same tested files and reject a mismatched manifest", async t => {
+test("beta and production repack all three lockstep tarballs, rewrite internal deps, and reject mismatched manifests", async t => {
   const dir = await mkdtemp(join(tmpdir(), "test-promotion-"));
   t.after(() => rm(dir, {recursive: true, force: true}));
-  const pkg = JSON.parse(await readFile(new URL("../packages/asset-library/package.json", import.meta.url)));
-  const paths = [...pkg.files, "package.json"].map(path => "package/" + path);
-  for (const path of paths) {
-    await mkdir(dirname(join(dir, path)), {recursive: true});
-    await writeFile(join(dir, path), path === "package/package.json" ? JSON.stringify(pkg) : path);
+  const pkgByKey = {};
+  const pathsByKey = {};
+  for (const key of libraries) {
+    const raw = JSON.parse(await readFile(new URL(`../packages/${key}/package.json`, import.meta.url)));
+    const pkg = resolvedPkg(raw);
+    pkgByKey[key] = pkg;
+    const relPaths = key === "asset-library" ? [...pkg.files, "package.json"]
+      : key === "service" ? serviceSamplePaths : pluginSamplePaths;
+    const tarPaths = relPaths.map(p => "package/" + p);
+    pathsByKey[key] = tarPaths;
+    const stage = join(dir, "stage-" + key);
+    for (const p of tarPaths) {
+      await mkdir(dirname(join(stage, p)), {recursive: true});
+      await writeFile(join(stage, p), p === "package/package.json" ? JSON.stringify(pkg) : p);
+    }
+    execFileSync("tar", ["-czf", join(dir, key + ".tgz"), "-C", stage, ...tarPaths]);
   }
-  execFileSync("tar", ["-czf", join(dir, "asset-library.tgz"), "-C", dir, ...paths]);
-  const manifest = await inspect(dir, "v" + pkg.version);
+  const manifest = await inspect(dir, "v" + pkgByKey["asset-library"].version);
   await writeFile(join(dir, "release.json"), JSON.stringify(manifest));
-  for (const version of ["1.2.3-beta.1", "1.2.3"]) {
-    const out = join(dir, version);
-    const promoted = await repackLibraryTarball(dir, "v" + version, out);
-    assert.equal(promoted.version, version);
-    assert.equal((await readFile(join(out, "asset-library.tgz"))).readUInt32LE(4), 0);
-    assert.deepEqual(await repackLibraryTarball(dir, "v" + version, out), promoted);
-    await mkdir(join(out, "unpacked"));
-    execFileSync("tar", ["-xzf", join(out, "asset-library.tgz"), "-C", join(out, "unpacked")]);
-    for (const path of paths) {
-      const content = await readFile(join(out, "unpacked", path), "utf8");
-      if (path === "package/package.json") assert.deepEqual(JSON.parse(content), {...pkg, version});
-      else assert.equal(content, path);
+  for (const targetVersion of ["1.2.3-beta.1", "1.2.3"]) {
+    const out = join(dir, targetVersion);
+    const promoted = await repackLibraryTarball(dir, "v" + targetVersion, out);
+    assert.equal(promoted.version, targetVersion);
+    assert.deepEqual(await repackLibraryTarball(dir, "v" + targetVersion, out), promoted);
+    for (const key of libraries) {
+      assert.equal((await readFile(join(out, key + ".tgz"))).readUInt32LE(4), 0);
+      const unpacked = join(out, "unpacked-" + key);
+      await mkdir(unpacked);
+      execFileSync("tar", ["-xzf", join(out, key + ".tgz"), "-C", unpacked]);
+      const rewritten = JSON.parse(await readFile(join(unpacked, "package/package.json"), "utf8"));
+      assert.equal(rewritten.version, targetVersion);
+      if (key === "service") assert.equal(rewritten.dependencies["@solarcloud7/clusterio-asset-library"], targetVersion);
+      if (key === "plugin") {
+        assert.equal(rewritten.dependencies["@solarcloud7/clusterio-asset-library"], targetVersion);
+        assert.equal(rewritten.dependencies["@solarcloud7/factorio-asset-service"], targetVersion);
+      }
+      for (const p of pathsByKey[key]) {
+        if (p !== "package/package.json") assert.equal(await readFile(join(unpacked, p), "utf8"), p);
+      }
     }
   }
-  manifest.packages["asset-library"].integrity = "wrong";
+  manifest.packages.plugin.integrity = "wrong";
   await writeFile(join(dir, "release.json"), JSON.stringify(manifest));
   await assert.rejects(repackLibraryTarball(dir, tag, join(dir, "invalid")), /metadata does not match/);
 });
 
-test("a partial GitHub release resumes from the matching draft and verified tarball", async () => {
-  const bytes = Buffer.from("the original artifact");
-  const integrity = "sha512-" + createHash("sha512").update(bytes).digest("base64");
-  const input = {...release, packages: {"asset-library": {...packages["asset-library"], integrity}}};
+test("a partial GitHub release resumes from the matching draft across all three verified tarballs", async () => {
+  const bytesByKey = {
+    "asset-library": Buffer.from("library tarball bytes"),
+    service: Buffer.from("service tarball bytes"),
+    plugin: Buffer.from("plugin tarball bytes"),
+  };
+  const sha512 = buf => "sha512-" + createHash("sha512").update(buf).digest("base64");
+  const input = {
+    ...release,
+    packages: Object.fromEntries(libraries.map(k => [k, {...packages[k], integrity: sha512(bytesByKey[k])}])),
+  };
+  const notes = notesFor(input);
+  for (const key of libraries) assert.ok(notes.includes(packages[key].name));
   const writes = [];
-  let entry, failUpload = true, failPublish = true;
+  let entry, failServiceOnce = true, failPublish = true;
   async function api(path, method = "GET", value) {
     if (method === "GET") return entry ? [entry] : [];
     writes.push(method + " " + path);
@@ -357,19 +455,21 @@ test("a partial GitHub release resumes from the matching draft and verified tarb
     }
     if (path === "releases/assets/9") {
       assert.equal(method, "DELETE");
-      entry.assets = [];
+      entry.assets = entry.assets.filter(a => a.id !== 9);
       return;
     }
-    if (path === "releases/42/assets?name=asset-library.tgz") {
+    if (path.startsWith("releases/42/assets?name=")) {
       assert.equal(method, "POST");
-      assert.deepEqual(value, bytes);
-      if (failUpload) {
-        failUpload = false;
-        entry.assets.push({id: 9, name: "asset-library.tgz", state: "starter", size: 0});
+      const file = path.split("?name=")[1];
+      const key = libraries.find(k => packages[k].file === file);
+      assert.deepEqual(value, bytesByKey[key]);
+      if (file === "service.tgz" && failServiceOnce) {
+        failServiceOnce = false;
+        entry.assets.push({id: 9, name: file, state: "starter", size: 0});
         throw Error("502");
       }
-      const asset = {name: "asset-library.tgz", state: "uploaded", size: bytes.length,
-        digest: "sha256:" + createHash("sha256").update(bytes).digest("hex")};
+      const asset = {name: file, state: "uploaded", size: value.length,
+        digest: "sha256:" + createHash("sha256").update(value).digest("hex")};
       entry.assets.push(asset);
       return asset;
     }
@@ -382,21 +482,29 @@ test("a partial GitHub release resumes from the matching draft and verified tarb
     }
     return Object.assign(entry, value);
   }
-  const run = (data = bytes) => finalize(input, data, context.GITHUB_SHA, api);
-  await assert.rejects(run(Buffer.from("modified")));
+  const run = (data = bytesByKey) => finalize(input, data, context.GITHUB_SHA, api);
+  await assert.rejects(run({...bytesByKey, plugin: Buffer.from("modified")}));
   assert.equal(writes.length, 0);
   await assert.rejects(run(), /502/);
   await assert.rejects(run(), /lost connection/);
-  const [asset] = entry.assets;
-  const {digest} = asset;
-  asset.digest = "wrong";
+  const pluginAsset = entry.assets.find(a => a.name === "plugin.tgz");
+  const {digest} = pluginAsset;
+  pluginAsset.digest = "wrong";
   await assert.rejects(run(), /archive mismatch/);
   assert.ok(entry.draft);
-  asset.digest = digest;
+  pluginAsset.digest = digest;
   assert.equal((await run()).draft, false);
   await run();
-  assert.deepEqual(writes, ["POST releases", "POST releases/42/assets?name=asset-library.tgz",
-    "DELETE releases/assets/9", "POST releases/42/assets?name=asset-library.tgz", "PATCH releases/42", "PATCH releases/42"]);
+  assert.deepEqual(writes, [
+    "POST releases",
+    "POST releases/42/assets?name=asset-library.tgz",
+    "POST releases/42/assets?name=service.tgz",
+    "DELETE releases/assets/9",
+    "POST releases/42/assets?name=service.tgz",
+    "POST releases/42/assets?name=plugin.tgz",
+    "PATCH releases/42",
+    "PATCH releases/42",
+  ]);
   entry.body = "someone else's release";
   await assert.rejects(run(), /conflicting/);
 });
@@ -406,7 +514,7 @@ test("registry visibility can take eight minutes and propagation retries are rea
     let elapsed = 0, writes = 0, reads = 0;
     const read = async () => {
       reads++;
-      return elapsed >= visibleAt ? metadata("asset-library") : metadata();
+      return elapsed >= visibleAt ? metadata("asset-library", "service", "plugin") : metadata();
     };
     const result = publish(release, read, () => writes++, async ms => { elapsed += ms; }, () => elapsed);
     if (visibleAt === Infinity) await assert.rejects(result, /visible/);

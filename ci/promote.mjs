@@ -3,9 +3,13 @@ import {execFileSync} from "node:child_process";
 import {appendFile, copyFile, mkdir, mkdtemp, readFile, rm, stat, utimes, writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {inspect, normalizeGzip, releaseTag, verifyRelease} from "./release.mjs";
+import {inspect, libraries, normalizeGzip, releaseTag, verifyRelease} from "./release.mjs";
 
 const packageName = "@solarcloud7/clusterio-asset-library";
+const internalDependencies = new Set([
+  "@solarcloud7/clusterio-asset-library",
+  "@solarcloud7/factorio-asset-service",
+]);
 const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
 const bumpKinds = new Set(["patch", "minor", "major"]);
 
@@ -75,35 +79,48 @@ export function nextCanaryVersion(publishedVersions = [], existingTags = [], run
   return `0.0.1-canary.${Math.max(max + 1, run)}`;
 }
 
-// Re-stamp ONLY package/package.json's "version" inside an already-verified tarball,
-// normalize the gzip header, and re-run strict library validation without rebuilding.
+// Re-stamp package/package.json's "version" and lockstep internal dependencies inside
+// all already-verified tarballs, normalize gzip headers, and re-run strict validation without rebuilding.
 export async function repackLibraryTarball(sourceDir, targetTag, outDir) {
   const info = releaseTag(targetTag);
-  await verifyRelease(undefined, sourceDir);
+  const verified = await verifyRelease(undefined, sourceDir);
   const work = await mkdtemp(join(tmpdir(), "asset-library-repack-"));
   try {
-    const sourceArchive = join(sourceDir, "asset-library.tgz");
-    // Keep the tested file list and order. Recursing into package/ adds directory
-    // entries that fail the exact-file check in inspect().
-    const paths = execFileSync("tar", ["-tzf", sourceArchive], {encoding: "utf8"}).trimEnd().split(/\r?\n/);
-    execFileSync("tar", ["-xzf", sourceArchive, "-C", work]);
-    const pkgPath = join(work, "package", "package.json");
-    const {mtime} = await stat(pkgPath);
-    const pkg = JSON.parse(await readFile(pkgPath, "utf8"));
-    assert.equal(pkg.name, packageName, "Unexpected package inside archive");
-    pkg.version = info.version;
-    await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
-    await utimes(pkgPath, mtime, mtime);
-    const repacked = join(work, "asset-library.tgz");
-    execFileSync("tar", ["--format=ustar", "-czf", repacked, "-C", work, ...paths]);
-    // Some tar implementations timestamp the gzip header. A retry after npm
-    // accepted the archive must produce the same integrity value.
-    const bytes = normalizeGzip(await readFile(repacked));
-    bytes.writeUInt32LE(0, 4);
-    await writeFile(repacked, bytes);
+    for (const key of libraries) {
+      const file = key + ".tgz";
+      const sourceArchive = join(sourceDir, file);
+      const stage = join(work, key);
+      await mkdir(stage, {recursive: true});
+      // Keep the tested file list and order. Recursing into package/ adds directory
+      // entries that fail the exact-file check in inspect().
+      const paths = execFileSync("tar", ["-tzf", sourceArchive], {encoding: "utf8"}).trimEnd().split(/\r?\n/);
+      execFileSync("tar", ["-xzf", sourceArchive, "-C", stage]);
+      const pkgPath = join(stage, "package", "package.json");
+      const {mtime} = await stat(pkgPath);
+      const pkg = JSON.parse(await readFile(pkgPath, "utf8"));
+      assert.equal(pkg.name, verified.packages[key].name, `Unexpected package inside ${file}`);
+      pkg.version = info.version;
+      if (pkg.dependencies && typeof pkg.dependencies === "object") {
+        for (const dep of Object.keys(pkg.dependencies)) {
+          if (internalDependencies.has(dep)) pkg.dependencies[dep] = info.version;
+        }
+      }
+      await writeFile(pkgPath, JSON.stringify(pkg, null, 2) + "\n");
+      await utimes(pkgPath, mtime, mtime);
+      const repacked = join(work, file);
+      execFileSync("tar", ["--format=ustar", "-czf", repacked, "-C", stage, ...paths]);
+      // Some tar implementations timestamp the gzip header. A retry after npm
+      // accepted the archive must produce the same integrity value.
+      const bytes = normalizeGzip(await readFile(repacked));
+      bytes.writeUInt32LE(0, 4);
+      await writeFile(repacked, bytes);
+    }
     const release = await inspect(work, targetTag);
     await mkdir(outDir, {recursive: true});
-    await copyFile(repacked, join(outDir, "asset-library.tgz"));
+    for (const key of libraries) {
+      const file = key + ".tgz";
+      await copyFile(join(work, file), join(outDir, file));
+    }
     await writeFile(join(outDir, "release.json"), JSON.stringify(release, null, 2) + "\n");
     return release;
   } finally {
@@ -160,7 +177,8 @@ if (import.meta.main) {
     const [targetTag, sourceDir, outDir] = args;
     assert.ok(targetTag && sourceDir && outDir, "Usage: node ci/promote.mjs repack <vX.Y.Z[-beta.N]> <sourceDir> <outDir>");
     const release = await repackLibraryTarball(sourceDir, targetTag, outDir);
-    console.log(`Repacked ${packageName}@${release.version} (${release.channel}) ${release.packages["asset-library"].integrity}`);
+    const summary = libraries.map(k => `${release.packages[k].name}@${release.version} ${release.packages[k].integrity}`).join(", ");
+    console.log(`Repacked (${release.channel}): ${summary}`);
   } else {
     throw new Error("Usage: node ci/promote.mjs <resolve|repack> ...");
   }

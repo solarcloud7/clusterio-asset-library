@@ -78,6 +78,8 @@ jobs:
           name: asset-library-${{ github.ref_name }}-${{ github.run_attempt }}
           path: |
             dist/asset-library/asset-library.tgz
+            dist/asset-library/service.tgz
+            dist/asset-library/plugin.tgz
             dist/asset-library/release.json
           if-no-files-found: error
           retention-days: 30

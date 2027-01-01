@@ -4,8 +4,20 @@ import {createHash} from "node:crypto";
 import {mkdir, readFile, copyFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 
-export const libraries = ["asset-library"];
+export const libraries = ["asset-library", "service", "plugin"];
 export const releaseDir = "dist/asset-library";
+const lifecycleScripts = new Set([
+  "preinstall", "install", "postinstall",
+  "preuninstall", "uninstall", "postuninstall",
+  "prepare", "prepublish", "prepublishOnly",
+]);
+const serviceRequiredFiles = [
+  "package.json", "src/index.js", "cli/main.js", "cli/embedded.js",
+  "src/definitions/rail-ids.lua", "src/packs/dashboard.js",
+];
+const pluginRequiredFiles = [
+  "package.json", "index.js", "controller/index.js", "dist/web/manifest.json",
+];
 const files = [
   "README.md",
   "belts/index.d.ts",
@@ -98,19 +110,79 @@ export function releaseTag(tag) {
 
 export function validateLibrary(key, pkg, paths, version) {
   assert.ok(libraries.includes(key), "Unexpected release package");
-  assert.equal(pkg.name, "@solarcloud7/clusterio-asset-library");
   assert.equal(pkg.version, version);
-  assert.ok(!pkg.private && !pkg.scripts, "Expected a public library without lifecycle scripts");
+  assert.ok(!pkg.private, "Expected a public package");
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
-  assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
-  assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
-    "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./entities": "./entities/index.js", "./machines": "./machines/index.js",
-    "./natural": "./natural/index.js", "./pipes": "./pipes/index.js", "./testing": "./testing.js",
-    "./rails": "./rails/index.js",
-    "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js",
-    "./vehicles": "./vehicles/index.js"});
-  assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
-  assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
+  if (pkg.scripts !== undefined) {
+    assert.ok(pkg.scripts && typeof pkg.scripts === "object" && !Array.isArray(pkg.scripts), "Invalid scripts");
+    for (const name of Object.keys(pkg.scripts)) {
+      assert.ok(!lifecycleScripts.has(name), `Disallowed lifecycle script ${name} in ${key}`);
+    }
+  }
+  assert.ok(Array.isArray(pkg.keywords) && pkg.keywords.every(k => typeof k === "string" && k), `Expected keywords in ${key}`);
+  assert.ok(pkg.keywords.includes("clusterio") && pkg.keywords.includes("factorio"), `Expected clusterio/factorio keywords in ${key}`);
+  if (key === "plugin") {
+    assert.ok(pkg.keywords.includes("clusterio-plugin"), "Expected clusterio-plugin keyword on plugin");
+  } else {
+    assert.ok(pkg.keywords.includes("clusterio-library") && !pkg.keywords.includes("clusterio-plugin"),
+      `Expected clusterio-library without clusterio-plugin in ${key}`);
+  }
+
+  if (key === "asset-library") {
+    assert.equal(pkg.name, "@solarcloud7/clusterio-asset-library");
+    assert.ok(!pkg.scripts, "Expected a public library without scripts");
+    assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
+    assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
+      "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./entities": "./entities/index.js", "./machines": "./machines/index.js",
+      "./natural": "./natural/index.js", "./pipes": "./pipes/index.js", "./testing": "./testing.js",
+      "./rails": "./rails/index.js",
+      "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js",
+      "./vehicles": "./vehicles/index.js"});
+    assert.deepEqual(pkg.dependencies, {pngjs: "7.0.0", yauzl: "3.4.0"});
+    assert.deepEqual(pkg.optionalDependencies, {sharp: "0.35.6"});
+    return;
+  }
+
+  if (key === "service") {
+    assert.equal(pkg.name, "@solarcloud7/factorio-asset-service");
+    assert.deepEqual(pkg.exports, {".": "./src/index.js", "./embedded": "./cli/embedded.js", "./packs": "./src/packs/dashboard.js"});
+    assert.deepEqual(pkg.dependencies, {
+      "@solarcloud7/clusterio-asset-library": version,
+      pngjs: "7.0.0",
+      sharp: "0.35.6",
+      yauzl: "3.4.0",
+    });
+    for (const path of paths) {
+      const allowed = path === "package.json" || path === "src/definitions/rail-ids.lua"
+        || /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path);
+      assert.ok(allowed, `Unexpected file in service: ${path}`);
+    }
+    for (const required of serviceRequiredFiles) {
+      assert.ok(paths.includes(required), `Missing required file in service: ${required}`);
+    }
+    return;
+  }
+
+  assert.equal(pkg.name, "@solarcloud7/clusterio-asset-library-plugin");
+  assert.equal(pkg.main, "index.js");
+  assert.deepEqual(pkg.peerDependencies, {"@clusterio/lib": "^2.1.2"});
+  assert.deepEqual(pkg.dependencies, {
+    "@sinclair/typebox": "^0.34.52",
+    "@solarcloud7/clusterio-asset-library": version,
+    "@solarcloud7/factorio-asset-service": version,
+  });
+  for (const path of paths) {
+    const allowed = path === "package.json"
+      || /^(README\.md|[\w-]+\.js)$/.test(path)
+      || /^controller\/[\w-]+\.js$/.test(path)
+      || /^web\/[\w-]+\.(js|jsx|css)$/.test(path)
+      || /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
+    assert.ok(allowed, `Unexpected file in plugin: ${path}`);
+  }
+  for (const required of pluginRequiredFiles) {
+    assert.ok(paths.includes(required), `Missing required file in plugin: ${required}`);
+  }
+  assert.ok(paths.some(p => /^dist\/web\/static\/[\w-]+\.js$/.test(p)), "Missing built web static bundle in plugin");
 }
 
 export async function inspect(directory, tag) {
@@ -157,6 +229,10 @@ export async function registry(release, keys = libraries) {
     const {name} = release.packages[key];
     const response = await fetch("https://registry.npmjs.org/" + name.replace("/", "%2f"), {redirect: "error",
       signal: AbortSignal.timeout(15_000), headers: {"Cache-Control": "no-cache"}});
+    if (response.status === 404) {
+      result[key] = {name, "dist-tags": {}, versions: {}, unpublished: true};
+      continue;
+    }
     assert.ok(response.ok, `${name} returned HTTP ${response.status}. Check public registry access.`);
     result[key] = await response.json();
   }

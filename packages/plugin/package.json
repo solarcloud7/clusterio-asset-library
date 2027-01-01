@@ -1,10 +1,18 @@
 {
   "name": "@solarcloud7/clusterio-asset-library-plugin",
   "description": "Controller integration for the independent Factorio Asset Library service.",
-  "version": "0.1.0",
-  "private": true,
+  "version": "0.10.1",
   "type": "module",
   "main": "index.js",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/solarcloud7/clusterio-asset-library.git",
+    "directory": "packages/plugin"
+  },
+  "publishConfig": {
+    "access": "public",
+    "registry": "https://registry.npmjs.org/"
+  },
   "files": [
     "*.js",
     "!vite.config.js",
