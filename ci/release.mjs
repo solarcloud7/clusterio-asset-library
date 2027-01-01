@@ -54,6 +54,7 @@ const files = [
   "offline/exporter.js",
   "offline/index.d.ts",
   "offline/index.js",
+  "offline/layer-render.js",
   "offline/render.js",
   "offline/sources.js",
   "offline/textures.js",
