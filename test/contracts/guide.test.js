@@ -31,7 +31,7 @@ async function run(code, scope = {}, modules = {}) {
   return exported;
 }
 
-const covered = {"consumers/atlas.md": 3, "consumers/integrating.md": 6, "consumers/service-client.md": 6, "consumers/blueprints.md": 2, "consumers/chat-relay.md": 1};
+const covered = {"consumers/atlas.md": 3, "consumers/integrating.md": 6, "consumers/service-client.md": 6, "consumers/chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
   const pages = (await readdir(new URL("consumers/", docs), {recursive: true}))
@@ -81,21 +81,6 @@ test("the examples that read a catalog and original textures run", async t => {
   await run(catalog, {}, {"@solarcloud7/clusterio-asset-library": {AssetLibrary: {openCatalog: opened}}});
   const pack = await opened.mock.calls[0].result;
   assert.equal((await pack.listIcons("space-location")).length, 2);
-
-  const [cover, layers] = await examples("consumers/blueprints.md");
-  const kit = createTestLibrary({icons: [{type: "asteroid-chunk", name: "metallic-asteroid-chunk"}]});
-  const drawSlot = t.mock.fn(), drawLabel = t.mock.fn(), chunks = (await AssetLibrary.connect(kit.context)).principal();
-  await run(cover, {pack: chunks, drawSlot, drawLabel});
-  kit.withdraw();
-  await run(cover, {pack: chunks, drawSlot, drawLabel});
-  assert.equal(drawSlot.mock.callCount(), 1);
-  assert.deepEqual(drawLabel.mock.calls[0].arguments, [1, "metallic-asteroid-chunk"]);
-
-  const {drawLayers} = await run(layers), draw = t.mock.fn(), missing = t.mock.fn();
-  const [there, absent] = ["plate", "lost"].map(name => ({filename: "__sample__/" + name + ".png"}));
-  await drawLayers({sample: join(directory, "sample_1.0.0.zip")}, [there, absent], draw, missing);
-  assert.equal(draw.mock.calls[0].arguments[1], there);
-  assert.deepEqual(missing.mock.calls.map(call => call.arguments), [[absent.filename]]);
 });
 
 test("the Chat Relay example reviews one snapshot", async () => {

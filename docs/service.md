@@ -1,10 +1,10 @@
-# Run the Factorio Asset Library
+# Run the standalone Factorio asset service
 
-[Architecture](architecture/README.md) · [API](../contracts/README.md) · [Controller setup](clusterio.md)
+[Architecture](architecture.md) · [API](../contracts/README.md) · [Controller setup](clusterio.md)
 
-The Clusterio plugin [runs this library by itself](clusterio.md#setup). Use this guide to run it separately, for example without Clusterio or for several clusters.
+The Clusterio plugin [runs this service by itself](clusterio.md#setup). Use this guide to run `@solarcloud7/factorio-asset-service` separately, for example without Clusterio or shared across several clusters.
 
-One private service manages verified sources, Factorio runs and the processing cache for all connected applications. An administrator can supply a single read-only client installation for each build. A standalone import and a controller selection use the same resolver. The workspace supplies a Node 24 application. No service, client installation or game data is bundled in the public npm package.
+The standalone Factorio asset service manages verified sources, Factorio runs and the processing cache for all connected applications. An administrator can supply a single read-only client installation for each build. A standalone import and a controller selection use the same resolver. The service is published publicly as `@solarcloud7/factorio-asset-service` alongside the reader library and Clusterio plugin, and bundles no Factorio binaries or game files.
 
 ## Shared icons on first selection
 
@@ -16,7 +16,7 @@ The service needs verified game and mod files and matching resolved definitions.
 
 ## First registration
 
-Install the workspace with `pnpm install --frozen-lockfile`. Choose storage on a private local filesystem with hard links and directory links. Keep it outside the checkout, the Factorio installation and cluster data directories. Run these PowerShell examples from the workspace root.
+Install the workspace with `pnpm install --frozen-lockfile`. Choose storage on a private local filesystem with hard links and directory links. Keep it outside the checkout, the Factorio installation and cluster data directories. Run these shell examples from the workspace root.
 
 ### Shared installation
 
@@ -51,9 +51,9 @@ An interrupted download continues from where it stopped. A folder that already e
 
 Use this separate local import when the original installation must be removable. Skip it for a shared mount.
 
-```powershell
-$env:FACTORIO_ASSET_DIRECTORY = 'D:\assets\library'
-pnpm service register 2.1.25 'D:\factorio\2.1.25'
+```sh
+export FACTORIO_ASSET_DIRECTORY=/var/lib/asset-library
+pnpm service register 2.1.25 /opt/factorio/2.1.25
 ```
 
 Use a **clean trusted full installation**. The service copies every regular file, including files outside `data`. Do not register a live profile, a directory containing credentials or a tree with linked files. It expects `bin/x64/factorio.exe` on Windows x64 or the equivalent `factorio` binary on Linux. The optional third argument selects an executable inside the tree. An optional fourth argument pins a previously verified manifest digest. Keep the registration result for the operator's provenance record.
@@ -72,7 +72,7 @@ Selecting a pack is a separate operation. It chooses a game installation, enable
 
 ## Import a standalone pack
 
-Save a configuration outside the checkout, for example `D:\assets\pack.json`.
+Save a configuration outside the checkout, for example `/etc/asset-library/pack.json`.
 
 ```json
 {
@@ -82,9 +82,9 @@ Save a configuration outside the checkout, for example `D:\assets\pack.json`.
 }
 ```
 
-```powershell
-pnpm service inspect 'D:\assets\pack.json'
-pnpm service import 'D:\assets\pack.json'
+```sh
+pnpm service inspect /etc/asset-library/pack.json
+pnpm service import /etc/asset-library/pack.json
 pnpm service status default
 ```
 
@@ -96,7 +96,7 @@ Use `settingsFile` for the path of a compatible `mod-settings.dat` or `settings`
 
 Supply distinct secret values through the process environment. Use `FACTORIO_ASSET_READ_TOKEN` for trusted readers, `FACTORIO_ASSET_ADMIN_TOKEN` for remote administration, and `FACTORIO_ASSET_CONTROLLER_TOKEN` for optional Clusterio synchronization. Only the reader credential is required to start a read-only listener. The server accepts optional `FACTORIO_ASSET_APPLICATIONS` as a JSON map of application names to distinct reader credentials. These callers can also manage their own declarations. Keep credentials out of Git, URLs and logs.
 
-```powershell
+```sh
 pnpm service serve 9467
 ```
 
@@ -116,12 +116,12 @@ For example, save this as `renderer.json` and run `pnpm service declare renderer
 }
 ```
 
-Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [limited size](graphics.md#icon-sizes). An empty required family produces a gap. So does each member the library can't draw, with its name, and the rest of the family is still checked. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare renderer` explicitly removes one.
+Omit `selections` to apply the declaration everywhere. `required` and `optional` accept icon or sprite families, named assets, specific states, and original PNG paths. Membership comes from the effective prototypes. Add `capped: true` to an icon if the application reads it through the controller connection, so coverage checks the [icon size limits](../contracts/README.md#icon-size-limits). An empty required family produces a gap. So does each member the library can't draw, with its name, and the rest of the family is still checked. Coverage can be ready before any transformations. With no declared needs the pack is `resolved` with `untested` coverage. `ready` requires a checked need and no required gaps. Optional gaps remain visible. A disconnect leaves declarations installed. `pnpm service undeclare renderer` explicitly removes one.
 
 ## Ground rail evidence
 
 An authenticated `POST /v1/revisions/{revision}/rail-profile` is the explicit
-measurement request behind [snapshot.railProfile()](../packages/asset-library/README.md#ground-rail-bodies).
+measurement request behind [snapshot.railProfile()](selectors.md#ground-rail-bodies).
 No payload is required. Dashboard reads, coverage checks and explicit frame
 queries never run the probe. The first eligible request uses a private
 `--create` workspace with the same client, enabled mods and startup bytes as
@@ -152,4 +152,4 @@ profile, frame table and art pinned to their revision across default changes.
 - Stop the service before `pnpm service cleanup MANIFEST`. Inspect the preview of protected selections, saved revisions, shared files and exclusive bytes. Only `pnpm service cleanup MANIFEST --apply` removes an unreferenced source. This version conservatively protects every resolved revision, including former defaults. There is no automatic expiry or command for forcibly retiring a pinned revision.
 - `pnpm capture:retained SCENE.json default` uses the selected retained view and definitions for a private diagnostic run. A capable graphical client is still required. Captures never run as a side effect of a read. See [reference capture](shared-capture.md).
 
-See [graphical coverage](architecture/07-asset-selection.md#graphical-coverage) for supported selectors and [failure and recovery](architecture/11-recovery.md) for what remains usable when a dependency is unavailable.
+See [selectors and offline rendering](selectors.md) for supported selectors and [revisions and recovery](architecture.md#revisions-and-recovery) for what remains usable when a dependency is unavailable.

@@ -1,6 +1,6 @@
 # Clusterio controller integration
 
-[Service setup](service.md) · [Client examples](consumers/service-client.md) · [Architecture](architecture/02-service-boundaries.md)
+[Service setup](service.md) · [Client examples](consumers/service-client.md) · [Architecture](architecture.md)
 
 The Clusterio Asset Library plugin, `asset_library`, prepares artwork for the controller's default mod pack. It runs the Asset Library in its own process beside the controller. No game server stops, and no second container, address or shared password is needed.
 
@@ -209,4 +209,4 @@ The plugin reports `{packId, state, available, coverage, revision, detail}` for 
 
 When a read finds that the artwork is no longer valid, the publication is withdrawn at once. The caller gets the error first. The change is announced to the other listeners afterwards, and a listener that asks for the status then gets the new one.
 
-The [controller and direct reader paths](architecture/02-service-boundaries.md#two-ways-to-reach-the-service) both use the independent service. Clusterio core and its standard export operation are unchanged.
+The [controller and direct reader paths](architecture.md#two-first-class-modes) both use the standalone Factorio asset service. Clusterio core and its standard export operation are unchanged.

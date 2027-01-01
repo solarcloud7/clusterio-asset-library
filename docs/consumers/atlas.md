@@ -4,8 +4,6 @@
 
 A map renderer supplies world state and draws the scene. The Asset Library interprets Factorio artwork, selects layers and shares reusable image preparation. A renderer can run shared selectors locally with verified resources. The service also offers a [direct reader](service-client.md#directional-and-state-selected-sprites).
 
-The [terrain artwork guide](atlas/terrain.md) covers verified regions and the proposed rules for selecting transition layers from supplied material and neighbor facts.
-
 ## One texture reader, two kinds of output
 
 This diagram describes an **example offline sprite build**. Its local crops and frame choices explain that implementation. For supported families, use the shared selectors below. Keep the existing path until the replacement passes the same visual checks.
@@ -31,7 +29,6 @@ flowchart TD
 | Spidertron marker | Return the original strip as PNG and the optional marker as RGBA | Crop the leading square, add a transparent pixel on all sides, anchor at (33, 33) and keep the existing mover key |
 | Animated machine | Interpret the prototype and select supported frames, layers and placement | Supply observed direction, activity and connections, then draw the selected layers |
 | Ground and elevated rails | Apply shared variation and geometry rules for supported parts | Determine connectivity and vehicle positions, then apply the drawing order |
-| [Terrain artwork](atlas/terrain.md) | Prepare verified source regions. Transition layer selection is proposed. | Supply the pack revision, material, variation and observed neighbors, then place and draw the layers |
 
 The shared resolver also supports versioned mod ZIPs. The native sprite build uses extracted directories under the operator’s art root. Runtime artwork comparisons read verified mod archives. That keeps source selection in one place and lets each renderer reuse path validation.
 
@@ -115,12 +112,12 @@ for (const {x, y, layer: {image, region, scale, shift, tint, blend}} of parts.so
 }
 ```
 
-- `getMachines` answers like [`machinePicture`](../../packages/asset-library/README.md#pipe-connections), with the original sheet of each layer. Both run the same rule. An offline build can call `machinePicture` with the prototype instead. One call takes any number of machines.
+- `getMachines` answers like [`machinePicture`](../selectors.md#pipe-connections), with the original sheet of each layer. Both run the same rule. An offline build can call `machinePicture` with the prototype instead. One call takes any number of machines.
 - Observe an empty pump or tank before passing `fluidEmpty: true`. Also pass `active: false` for an idle pump. Keep these observations in the key and reject incomplete pictures. At native resolution a pump can have several ordered regions on the same path. Preserve all of them.
 - The surface list omits linked ports. A plain tank link reports its path in an `unknown-connection` gap. Supply `"open"` only when the link itself was observed unpaired. A missing neighbor on the surface cannot establish that.
 - To build a table once for each pack, ask for every direction with all connections `connected`, all `open` and all `unused`. Each layer of a pipe end or cover names its `connection`, so a page can pick it for each connection.
 - Ask for these machines in their exact state instead, because one connection changes other parts of them. With `fluid_boxes_off_when_no_fluid_recipe`, covers depend on the other connections. With `enable_working_visualisations` in a fluid box, such as in a foundry or a thruster, connections switch on parts that name no `connection`.
-- One order serves the whole map: [render layer, y, x and secondary order](../../packages/asset-library/README.md#draw-several-entities). The library's guide also says [what is certain about it](../../packages/asset-library/README.md#what-is-certain-about-connections-and-the-order). A renderer that sorts by one number can use the place of each part in the sorted list.
+- One order serves the whole map: [render layer, y, x and secondary order](../selectors.md#draw-several-entities). The selector guide also says [what is certain about it](../selectors.md#what-is-certain-about-connections-and-the-order). A renderer that sorts by one number can use the place of each part in the sorted list.
 - A connection that the caller doesn't know is named in `gaps` with the reason `unknown-connection`. So are the window and the fluid of a tank, with `unsupported-fluid`.
 - A service without this address answers with the error code `INCOMPATIBLE_SERVICE`.
 
@@ -154,7 +151,7 @@ for (const {layer: {region, shift, scale, tint, blend}, position, image, color} 
 }
 ```
 
-- The result is the same as [without a service](../../packages/asset-library/README.md#locomotives-and-wagons-offline), also what isn't known yet. That page explains the options, the layers and the gaps.
+- The result is the same as [without a service](../selectors.md#locomotives-and-wagons-offline), also what isn't known yet. That page explains the options, the layers and the gaps.
 - `files` has every original sheet that the vehicle can need, once. Download it when a layer first uses it, or all of them at the start. Vehicles that share a file share its download.
 - One picture outside of a file makes that whole file unusable for the vehicle. `gaps` then names every definition that uses it. If a sheet has several files, the vehicle can miss its body in some headings only.
 - The status of a pack doesn't check these files by itself, as for belts and machines. Declare the ones you can't do without as `{kind: "original", path}`.

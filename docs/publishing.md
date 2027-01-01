@@ -6,11 +6,6 @@ After checks pass, the current `main` push publishes `0.0.1-canary.<N>` under np
 
 Manual runs share one queue from version planning through approval, soak and release. Finish or cancel an abandoned manual run before starting another promotion. Canaries publish in a separate queue and can proceed during the soak. Standalone CI and the checks called by the publish workflow run independently.
 
-**First promotion after the canary migration.** Choose `minor` for `0.11.0-beta.1` or a later version. The old `0.10.2-canary.*` builds sort above `0.10.2-beta.*` and can satisfy a beta caret range on that base. Planning rejects a base already used for a published canary. Normal patch bumps resume after the first stable promotion.
-
-> [!NOTE]
-> `@beta` -> `@latest` promotion remains paused until visual sign-off for Greenfield v2 completes. Continuous `@canary` builds on `main` remain active.
-
 ## Before the first promotion
 
 1. Protect changes to release workflows on `main`. Protect release tags against updates and deletion, and allow the GitHub release jobs to create tags.
@@ -23,8 +18,8 @@ Manual runs share one queue from version planning through approval, soak and rel
 From a clean checkout with Node 24 and pnpm, run `pnpm install --frozen-lockfile` and `pnpm run release:prepare`. The package job writes the tested archive and manifest to `dist/asset-library/`. To check a local repack, use a fresh output folder for each version.
 
 ```sh
-node ci/promote.mjs repack v0.11.0-beta.1 dist/asset-library dist/check-beta
-node ci/promote.mjs repack v0.11.0 dist/asset-library dist/check-production
+node ci/promote.mjs repack v1.2.3-beta.1 dist/asset-library dist/check-beta
+node ci/promote.mjs repack v1.2.3 dist/asset-library dist/check-production
 ```
 
 ## Promote a release

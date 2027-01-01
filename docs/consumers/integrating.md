@@ -137,9 +137,7 @@ If a plugin was found but can't be used, the log names it and says what is wrong
 
 ## Select an image
 
-These [four test cases](../../test/selection.test.js) use `await pack.getIcon({category: "item", name})`. The library checks for a unique match within the catalog.
-
-![The names shared and solo have one match each. An item and a tool named gear require a concrete type. A missing name returns undefined.](../images/icon-selection.svg)
+These [four test cases](../../test/selection.test.js) use `await pack.getIcon({category: "item", name})`. The library checks for a unique match within the catalog: a unique name resolves its single prototype, colliding types (such as an item and a tool with the same name) require a concrete `type`, and a missing name returns `undefined`.
 
 | Request | Meaning |
 | --- | --- |
@@ -155,7 +153,7 @@ These [four test cases](../../test/selection.test.js) use `await pack.getIcon({c
 
 | Image property or call | Value |
 | --- | --- |
-| `image.width`, `image.height` | Pixel dimensions without encoding. Catalog tiles are [up to 64 or 128 px](../graphics.md#icon-sizes). Textures retain their original dimensions. |
+| `image.width`, `image.height` | Pixel dimensions without encoding. Catalog tiles follow the [icon size limits](../../contracts/README.md#icon-size-limits). Textures retain their original dimensions. |
 | `image.source` | `enhanced` for icons or `original` for textures |
 | `await image.toPNG()` | Fresh PNG Buffer. Its `length` is the encoded byte count. Original textures retain the exact file bytes. |
 | `await image.toRGBA()` | Fresh row-major, straight-alpha RGBA Buffer of `width × height × 4` bytes |
@@ -247,9 +245,9 @@ Expect `enhanced 64 64` followed by the PNG size in bytes.
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 
 const pack = await AssetLibrary.openCatalog({
-  directory: ".local/catalog", packId: 42, revision: "example-pack-export-1",
+  directory: "/path/to/catalog", packId: 42, revision: "example-pack-export-1",
 });
 const locations = await pack.listIcons("space-location");
 ```
 
-Use the identifiers from the [build](../../README.md#export-an-entire-mod-pack). Add `fingerprint` to require the exact index SHA-256. The reader validates the entire layout and all sheets before returning. Reuse it for the batch. For animation frames use the [original texture workflow](blueprints.md#keep-the-entire-texture-for-the-scene).
+Use the identifiers from `AssetLibrary.buildFromGame`. Add `fingerprint` to require the exact index SHA-256. The reader validates the entire layout and all sheets before returning. Reuse it for the batch. For animation frames and full sheets use [original textures and selectors](atlas.md#one-texture-reader-two-kinds-of-output).

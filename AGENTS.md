@@ -1,28 +1,26 @@
 # Working on Clusterio Asset Library
 
-> [!CAUTION]
-> **HARD BANS & RELEASE GATE (READ FIRST — ALL AGENTS)**
->
-> - **Greenfield v2 active on `main` (`0.0.1-canary.52`):** `./entities`, named shadow helpers, `fencePass()`, and `verifyRenderedImage()` are live. Feature PRs onto `main` are open; `@beta` -> `@latest` promotion remains paused until visual sign-off.
-> - **ZERO `factograph`:** archived outside the workspace and permanently retired. Never reference, copy, or depend on it.
-> - **STRICTLY CONSUMER-AGNOSTIC:** never name, branch on, or couple to specific downstream consumers.
-> - **ZERO bespoke Docker PNG or single-query capture scripts** (built-in Factorio 2.1.25 PNGs are pre-warmed offline).
-> - **ZERO `d0`-only proofs:** every entity must satisfy multi-direction prototype coverage.
-> - **ZERO unverified cache writes** and **ZERO cold 20k-file rebuilds** in dev loops.
+Read the [architecture overview](docs/architecture.md) before architectural work.
 
-Read the [architecture overview](docs/architecture/README.md) before architectural work.
+## Core Invariants
 
-Run with Node 24 and pnpm. Run `pnpm test`, `pnpm run test:package`, and `git diff --check` before pushing (and `pnpm run test:browser` for plugin-page or browser-module changes). Before pushing any branch, run a read-only self-review over `git diff origin/main...HEAD` checking determinism & cache safety, fail-loud gap symmetry, consumer-agnostic boundaries, and real failure-path tests. Use codex/ branches for changes. Keep real artwork, client installs, mod archives, credentials and full game exports outside Git. Test with generated images and temporary directories.
-
-Keep catalog lookup and validation in the shared reader. Put game-file resolution and compositing in reusable exporter modules. Callers own presentation, permissions and scene rendering. Keep the reader usable without Clusterio, Docker or a Factorio installation. Do not depend on Clusterio test-only helpers. Never replace the standard export.
+- **Canonical naming:** Always use **`Clusterio Asset Library`** as the project name and top-level title (never `# Factorio Asset Library`). Always describe `@solarcloud7/factorio-asset-service` as *the standalone Factorio asset service*.
+- **Timeless documentation only:** Never put live status reports, pinned version numbers, PR lists, or temporary pause banners in `AGENTS.md` or `docs/` — live status belongs strictly in GitHub PRs, Issues, and Releases.
+- **One doc per topic & truthful prose:** Keep zero duplicate `.md` basenames under `docs/` (excluding `README.md`), update existing docs in place instead of spawning new chapters, and verify every claim against actual code in `packages/` and `ci/`.
+- **Zero legacy holdovers:** Maintain **ZERO `factograph`** references, zero `FG` Mermaid node IDs, zero `graphics-*` prose holdovers, and zero broken relative markdown links.
+- **Verification & cache safety:** Never write unverified renders to persistent caches, never rely on `d0`-only proofs (satisfy multi-direction prototype coverage), and never add bespoke Docker PNG or single-query capture scripts.
 
 ## Service Boundary and Consumer Agnosticism
 
 Keep this repository strictly consumer-agnostic. Before adding code or documentation here, verify it describes only Asset Library's own generic, versioned Factorio prototype, sprite, icon, and original-texture APIs that any caller can use verbatim.
 
-- **Asset Library** owns world-blind prototype extraction, sprite and icon selection, machine, belt, pipe, rail and vehicle selectors, layer order, cropping and resizing verified source regions (`kind: "region"`), and the versioned service and client contracts in `contracts/`.
-- **Callers / consumers** own application-specific presentation, camera, zoom, viewport, chunk storage, tile pyramids, live entity synchronization, Discord/bot permissions, and scene rendering.
-- Keep binary save parsing and cross-repository visual proof tools in the private harness. Runtime and CI must work without sibling checkouts.
-- Follow the parent workspace guidance when present. Report contract gaps through private handoffs. Never edit sibling repositories or import consumer internals here.
+- **Asset Library** owns world-blind prototype extraction, sprite and icon selection, entity, machine, belt, pipe, natural, rail, and vehicle selectors, layer order, verified offline layer compositing, cropping/resizing verified source regions (`kind: "region"`), and the versioned service and client contracts in `contracts/`.
+- **Callers / consumers** own application-specific presentation, camera, zoom, viewport, chunk storage, tile pyramids, live entity synchronization, permissions, and scene rendering.
+- Keep real artwork, client installs, mod archives, credentials, full game exports, binary save parsers, and cross-repository visual proof harnesses outside Git. Runtime and CI must work without sibling checkouts. Never edit sibling repositories or import consumer internals here.
 
-Coordinate changes in the linked issues. Verify migration parity before retiring an existing asset path in another repository. Publishing packages and changing live services are separate steps.
+## Development Workflow
+
+- Use Node 24 and pnpm. Test with generated images and temporary directories.
+- Run focused tests while iterating (never run cold 20k-file rebuilds or heavy full-stack loops on small edits).
+- Before PR handoff, run `pnpm test`, `pnpm run test:package`, and `git diff --check` (plus `pnpm run test:browser` for plugin-page or browser-module changes), and review `git diff origin/main...HEAD` for determinism, cache safety, fail-loud gap symmetry, consumer-agnostic boundaries, and failure-path test coverage.
+- Keep catalog lookup and validation in the shared reader, put game-file resolution and compositing in reusable offline/exporter modules, and keep the reader usable without Clusterio, Docker, or a Factorio installation. Never replace Clusterio's standard export.
