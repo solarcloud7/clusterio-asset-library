@@ -1,9 +1,9 @@
 # Working on Clusterio Asset Library
 
 > [!CAUTION]
-> **HARD BANS & FULL PAUSE (READ FIRST — ALL AGENTS)**
+> **HARD BANS & RELEASE GATE (READ FIRST — ALL AGENTS)**
 >
-> - **FULL PAUSE** on legacy sprite/artwork feature work until the Greenfield v2 architecture is signed off.
+> - **Greenfield v2 active on `main` (`0.0.1-canary.52`):** `./entities`, named shadow helpers, `fencePass()`, and `verifyRenderedImage()` are live. Feature PRs onto `main` are open; `@beta` -> `@latest` promotion remains paused until visual sign-off.
 > - **ZERO `factograph`:** archived outside the workspace and permanently retired. Never reference, copy, or depend on it.
 > - **STRICTLY CONSUMER-AGNOSTIC:** never name, branch on, or couple to specific downstream consumers.
 > - **ZERO bespoke Docker PNG or single-query capture scripts** (built-in Factorio 2.1.25 PNGs are pre-warmed offline).
@@ -12,7 +12,7 @@
 
 Read the [architecture overview](docs/architecture/README.md) before architectural work.
 
-Run with Node 24 and pnpm. Run the workspace tests and git diff --check before pushing. Use codex/ branches for changes. Keep real artwork, client installs, mod archives, credentials and full game exports outside Git. Test with generated images and temporary directories.
+Run with Node 24 and pnpm. Run `pnpm test`, `pnpm run test:package`, and `git diff --check` before pushing. Use codex/ branches for changes. Keep real artwork, client installs, mod archives, credentials and full game exports outside Git. Test with generated images and temporary directories.
 
 Keep catalog lookup and validation in the shared reader. Put game-file resolution and compositing in reusable exporter modules. Callers own presentation, permissions and scene rendering. Keep the reader usable without Clusterio, Docker or a Factorio installation. Do not depend on Clusterio test-only helpers. Never replace the standard export.
 
