@@ -3,6 +3,14 @@
   "type": "module",
   "version": "0.10.1",
   "description": "Access a Factorio Asset Library service or read original textures and catalogs offline.",
+  "keywords": [
+    "clusterio",
+    "factorio",
+    "clusterio-library",
+    "assets",
+    "sprites",
+    "icons"
+  ],
   "engines": {
     "node": ">=24"
   },
