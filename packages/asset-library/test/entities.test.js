@@ -272,6 +272,25 @@ test("entityPicture selects variation arrays, validates options/directions, and 
   assert.deepEqual(entityDirections(generic4Way), [0, 4, 8, 12]);
   assert.deepEqual([0, 4, 8, 12].map(d => entityPicture(generic4Way, {direction: d}).layers[0].region.left), [0, 32, 64, 96]);
 
+  // Sprite4Way `pictures` {sheet} on pipe-to-ground and electric-energy-interface selects all 4 directions (frames: 1).
+  for (const type of ["pipe-to-ground", "electric-energy-interface"]) {
+    const proto4 = {
+      type,
+      name: type + "-test",
+      pictures: {sheet: {filename: "__base__/p4.png", width: 32, height: 32, frames: 4, line_length: 1, scale: 0.5}},
+    };
+    assert.deepEqual(entityDirections(proto4), [0, 4, 8, 12]);
+    const results = [0, 4, 8, 12].map(d => entityPicture(proto4, {direction: d}));
+    assert.deepEqual(results.map(r => r.layers[0].region), [
+      {left: 0, top: 0, width: 32, height: 32},
+      {left: 32, top: 0, width: 32, height: 32},
+      {left: 64, top: 0, width: 32, height: 32},
+      {left: 96, top: 0, width: 32, height: 32},
+    ]);
+    assert.equal(results[0].layers[0].frames, 1);
+    assert.equal(entityPicture(proto4, {direction: 0, frame: 1}).layers[0].region.left, 0);
+  }
+
   // Null options returns invalid-options instead of throwing.
   const nullOpt = entityPicture(simple, /** @type {any} */ (null));
   assert.equal(nullOpt.layers.length, 0);

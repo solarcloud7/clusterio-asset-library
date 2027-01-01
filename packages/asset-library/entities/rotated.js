@@ -78,13 +78,10 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
     totalFrames = Math.max(frameCount, sheetFrames);
   }
 
-  const columns = sprite.line_length || (
-    sheetFrame !== undefined
-      ? sheetFrames
-      : dirCount * frameCount > 1
-        ? dirCount * frameCount
-        : Math.max(sheetFrames, variationCount)
-  );
+  // Sprite4Way sheets ignore line_length (machines/fourway.js).
+  const columns = sheetFrame !== undefined
+    ? sheetFrames
+    : (sprite.line_length || (dirCount * frameCount > 1 ? dirCount * frameCount : Math.max(sheetFrames, variationCount)));
   if (!positive(columns)) return "invalid-geometry";
 
   if (sprite.stripes !== undefined) {

@@ -111,6 +111,21 @@ function shouldDelegateToMachines(proto, options) {
   return proto.graphics_set !== undefined;
 }
 
+const fourWayPicturesTypes = new Set(["pipe-to-ground", "electric-energy-interface", "storage-tank", "valve"]);
+
+function genericArtworkField(proto) {
+  if (proto.picture) {
+    const isVarSheet = Array.isArray(proto.picture) || Boolean(proto.picture?.sheet?.variation_count > 1);
+    return {key: "picture", node: proto.picture, variationList: isVarSheet};
+  }
+  if (proto.pictures) {
+    return {key: "pictures", node: proto.pictures, variationList: !fourWayPicturesTypes.has(proto.type)};
+  }
+  if (proto.sprites) return {key: "sprites", node: proto.sprites, variationList: false};
+  if (proto.animation) return {key: "animation", node: proto.animation, variationList: false, frame: 0};
+  return null;
+}
+
 /**
  * Determine the canonical direction list to inspect for a prototype.
  */
@@ -161,13 +176,14 @@ export function entityDirections(prototype) {
       return cardinalDirections;
     }
     default: {
-      const kind = directionKeyKind(prototype.pictures ?? prototype.picture ?? prototype.animation ?? prototype.sprites);
-      if (kind === "8-way") return eightWayDirections;
-      if (kind === "4-way") return cardinalDirections;
-      const fourWayNode = prototype.picture ?? prototype.sprites;
-      if (record(fourWayNode) && (Object.hasOwn(fourWayNode, "sheet") || Object.hasOwn(fourWayNode, "sheets"))) {
-        const sheetNode = fourWayNode.sheet ?? (Array.isArray(fourWayNode.sheets) ? fourWayNode.sheets[0] : fourWayNode.sheets);
-        if (!record(sheetNode) || !(sheetNode.variation_count > 1)) return cardinalDirections;
+      const field = genericArtworkField(prototype);
+      if (field) {
+        const kind = directionKeyKind(field.node);
+        if (kind === "8-way") return eightWayDirections;
+        if (kind === "4-way") return cardinalDirections;
+        if (!field.variationList && record(field.node) && (Object.hasOwn(field.node, "sheet") || Object.hasOwn(field.node, "sheets"))) {
+          return cardinalDirections;
+        }
       }
       if (maxDirectionCount(prototype) >= 16) return eightWayDirections;
       return [0];
@@ -487,16 +503,18 @@ function selectEntity(proto, options) {
         ]);
       }
       break;
-    default:
-      if (proto.picture) {
-        const isVarSheet = Array.isArray(proto.picture) || Boolean(proto.picture?.sheet?.variation_count > 1);
-        c.visit(proto.picture, "picture", {variationList: isVarSheet});
+    default: {
+      const field = genericArtworkField(proto);
+      if (field) {
+        c.visit(field.node, field.key, {
+          variationList: field.variationList,
+          ...(field.frame !== undefined ? {frame: field.frame} : {}),
+        });
+      } else {
+        c.gap("picture", "missing-graphics");
       }
-      else if (proto.pictures) c.visit(proto.pictures, "pictures", {variationList: true});
-      else if (proto.sprites) c.visit(proto.sprites, "sprites");
-      else if (proto.animation) c.visit(proto.animation, "animation", {frame: 0});
-      else c.gap("picture", "missing-graphics");
       break;
+    }
   }
 
   const drawnRoots = new Set(c.layers.map(l => l.path.split(/[.[]/)[0]));
