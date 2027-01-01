@@ -119,6 +119,18 @@ export function openSources(roots) {
     }
   }
 
+  async function readLooseBytes(ref, path) {
+    try {
+      return await readFile(path);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        looseDigests.delete(ref);
+        return undefined;
+      }
+      throw error;
+    }
+  }
+
   async function readTexture(ref) {
     const [mod, key] = texturePath(ref);
     const root = allowed.get(mod);
@@ -132,7 +144,7 @@ export function openSources(roots) {
       looseDigests.delete(ref);
       return undefined;
     }
-    return await readFile(resolved.path);
+    return await readLooseBytes(ref, resolved.path);
   }
 
   async function digestTexture(ref) {
@@ -154,7 +166,8 @@ export function openSources(roots) {
       && cached.size === info.size && cached.mtimeNs === info.mtimeNs && cached.ctimeNs === info.ctimeNs) {
       return cached.digest;
     }
-    const bytes = await readFile(path);
+    const bytes = await readLooseBytes(ref, path);
+    if (bytes === undefined) return undefined;
     if (bytes.length > maxBytes) throw new Error("Invalid texture file");
     const digest = createHash("sha256").update(bytes).digest("hex");
     looseDigests.set(ref, {

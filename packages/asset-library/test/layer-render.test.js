@@ -4,7 +4,9 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {PNG} from "pngjs";
+import sharp from "sharp";
 import yazl from "yazl";
+import {AssetLibrary} from "../index.js";
 import {entityPicture} from "../entities/index.js";
 import {verifyRenderedImage} from "../offline/cache.js";
 import {compositeLayer, createLayerRenderer} from "../offline/index.js";
@@ -331,4 +333,81 @@ test("validates maxDecodedBytes and evicts decoded textures using LRU order", as
   await rLru.render([makeLayer("__base__/a.png")]); // hit a (would have missed under FIFO)
   await rLru.render([makeLayer("__base__/b.png")]); // miss b (was evicted)
   assert.deepEqual(lruReads, ["__base__/a.png", "__base__/b.png", "__base__/c.png", "__base__/b.png"]);
+
+  // Concurrent loads of the same texture deduplicate in flight and keep cache accounting accurate.
+  let concurrentLoads = 0;
+  const rConcurrent = await createLayerRenderer({
+    sources: {
+      async getTexture() {
+        concurrentLoads++;
+        await new Promise(resolve => setTimeout(resolve, 10));
+        return mkImg();
+      },
+    },
+    maxDecodedBytes: 256,
+  });
+  t.after(() => rConcurrent.close());
+  const [cr1, cr2] = await Promise.all([
+    rConcurrent.render([makeLayer("__base__/shared.png")]),
+    rConcurrent.render([makeLayer("__base__/shared.png")]),
+  ]);
+  assert.equal("error" in cr1 || "error" in cr2, false);
+  assert.equal(concurrentLoads, 1);
+});
+
+test("roots and openSources produce byte-identical output on iCCP, 16-bit, and palette+tRNS PNGs", async t => {
+  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-parity-"));
+  t.after(() => rm(tmp, {recursive: true, force: true}));
+  const baseDir = join(tmp, "base");
+  await mkdir(join(baseDir, "graphics"), {recursive: true});
+
+  const deepPixels = new Uint16Array(4 * 4 * 4);
+  for (let i = 0; i < 16; i++) {
+    deepPixels.set([12000 + i * 2000, 40000 - i * 1000, 20000 + i * 500, 65535], i * 4);
+  }
+  const png16 = await sharp(Buffer.from(deepPixels.buffer), {raw: {width: 4, height: 4, channels: 4}})
+    .toColourspace("rgb16").png().toBuffer();
+  assert.equal(png16[24], 16);
+
+  const pngIccp = await sharp(png16).toColourspace("srgb").withIccProfile("p3").png().toBuffer();
+  assert.ok(pngIccp.includes("iCCP"));
+
+  const paletteData = Buffer.from([
+    215, 91, 31, 0,
+    76, 125, 71, 14,
+    13, 57, 23, 150,
+    250, 215, 70, 255,
+  ]);
+  const pngTrns = await sharp(paletteData, {raw: {width: 2, height: 2, channels: 4}})
+    .png({palette: true}).toBuffer();
+  assert.equal(pngTrns[25], 3);
+  assert.ok(pngTrns.includes("tRNS"));
+
+  await writeFile(join(baseDir, "graphics", "iccp.png"), pngIccp);
+  await writeFile(join(baseDir, "graphics", "deep16.png"), png16);
+  await writeFile(join(baseDir, "graphics", "trns.png"), pngTrns);
+
+  const roots = {base: baseDir};
+  const sources = await AssetLibrary.openSources(roots);
+  t.after(() => sources.close());
+  const rRoots = await createLayerRenderer({roots});
+  const rSources = await createLayerRenderer({sources});
+  t.after(() => Promise.all([rRoots.close(), rSources.close()]));
+
+  for (const [name, size] of [["iccp.png", 4], ["deep16.png", 4], ["trns.png", 2]]) {
+    const layer = [{
+      path: name,
+      filename: `__base__/graphics/${name}`,
+      region: {left: 0, top: 0, width: size, height: size},
+      x: -size / 2,
+      y: -size / 2,
+      width: size,
+      height: size,
+    }];
+    const fromRoots = await rRoots.render(layer);
+    const fromSources = await rSources.render(layer);
+    assert.equal("error" in fromRoots, false, name);
+    assert.equal("error" in fromSources, false, name);
+    assert.deepEqual(fromRoots.data, fromSources.data, `${name} pixel parity mismatch`);
+  }
 });
