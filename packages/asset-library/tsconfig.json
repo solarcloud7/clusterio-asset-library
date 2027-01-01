@@ -11,5 +11,5 @@
     "module": "nodenext",
     "types": ["node"]
   },
-  "include": ["*.js", "*.d.ts", "belts", "client", "images", "natural", "offline", "pipes", "rails", "reader", "vehicles"]
+  "include": ["*.js", "*.d.ts", "belts", "client", "entities", "images", "natural", "offline", "pipes", "rails", "reader", "vehicles"]
 }

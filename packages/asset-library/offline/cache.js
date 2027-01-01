@@ -58,6 +58,31 @@ function versions(game, mods) {
   return Object.fromEntries(Object.keys(pins).sort().map(name => [name, pins[name]]));
 }
 
+/**
+ * Verify a rendered RGBA tile before writing it into the persistent cache.
+ * Rejects invalid dimensions, mismatched buffer length, or fully transparent empty renders.
+ */
+export function verifyRenderedImage(image, size) {
+  if (!image || !Number.isInteger(image.width) || !Number.isInteger(image.height)
+    || image.width !== size || image.height !== size || size <= 0) {
+    throw new Error("Refusing to cache image with invalid dimensions");
+  }
+  const expectedBytes = image.width * image.height * 4;
+  if (!image.data || image.data.length !== expectedBytes) {
+    throw new Error("Refusing to cache image with invalid RGBA buffer length");
+  }
+  let hasVisiblePixel = false;
+  for (let i = 3; i < image.data.length; i += 4) {
+    if (image.data[i] !== 0) {
+      hasVisiblePixel = true;
+      break;
+    }
+  }
+  if (!hasVisiblePixel) {
+    throw new Error("Refusing to cache empty fully-transparent rendered image");
+  }
+}
+
 export async function openCache({directory, cacheDirectory, game, mods}) {
   const sourceVersions = versions(game, mods);
   const recipes = join(cacheDirectory, "recipes"), objects = join(cacheDirectory, "objects");
@@ -83,6 +108,7 @@ export async function openCache({directory, cacheDirectory, game, mods}) {
       stats.reused++;
     } else {
       const image = await render(plan);
+      verifyRenderedImage(image, size);
       stats.rendered++;
       // Ignore invisible RGB as in pixelDigestV1. Do this only on the private
       // composited tile, leaving original sprite frames byte-for-byte intact.

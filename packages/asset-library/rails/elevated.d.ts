@@ -1,5 +1,6 @@
 /** Standalone offline rules for elevated rails. */
 export declare const elevatedRuleVersion: 1;
+export function fencePass(type: DeckType | TransitionType, direction: number, sideIndex: 0 | 1, prototype?: Sheet): "back" | "front";
 export type DeckType = "elevated-straight-rail" | "elevated-half-diagonal-rail" |
   "elevated-curved-rail-a" | "elevated-curved-rail-b";
 export type TransitionType = "rail-ramp" | "rail-support";

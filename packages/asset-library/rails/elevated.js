@@ -2,6 +2,44 @@
 // frame tables it describes can be served statically. No service or DOM.
 export const elevatedRuleVersion = 1;
 
+// Factorio render layers ordered below vs at-or-above "elevated-object".
+const belowElevatedObject = new Set([
+  "zero", "background-transitions", "under-tiles", "decals", "above-tiles",
+  "ground-layer-1", "ground-layer-2", "ground-layer-3", "ground-layer-4", "ground-layer-5",
+  "lower-radius-visualization", "radius-visualization", "transport-belt-integration", "resource", "building-smoke",
+  "rail-stone-path-lower", "rail-stone-path", "rail-tie", "decorative", "ground-patch", "ground-patch-higher",
+  "ground-patch-higher2", "rail-chain-signal-metal", "rail-screw", "rail-metal", "remnants", "floor",
+  "transport-belt", "transport-belt-endings", "floor-mechanics-under-corpse", "corpse", "floor-mechanics", "item",
+  "transport-belt-reader", "lower-object", "transport-belt-circuit-connector", "lower-object-above-shadow",
+  "lower-object-overlay", "object-under", "object", "cargo-hatch", "higher-object-under", "higher-object-above",
+  "train-stop-top", "item-in-inserter-hand", "above-inserters", "wires", "under-elevated",
+  "elevated-rail-stone-path-lower", "elevated-rail-stone-path", "elevated-rail-tie", "elevated-rail-screw",
+  "elevated-rail-metal", "elevated-rail-above-metal", "elevated-lower-object",
+]);
+
+const atOrAboveElevatedObject = new Set([
+  "elevated-object", "elevated-higher-object", "fluid-visualization", "wires-above",
+  "entity-info-icon", "entity-info-icon-above", "explosion", "projectile", "smoke",
+  "air-object", "air-entity-info-icon", "light-effect", "selection-box",
+  "higher-selection-box", "collision-selection-box", "arrow", "cursor",
+]);
+
+/**
+ * Return whether an elevated rail or ramp fence side sorts behind ("back") or in front of ("front")
+ * elevated rolling stock ("elevated-object"), derived from the prototype's fence_pictures render layers.
+ */
+export function fencePass(type, direction, sideIndex, prototype) {
+  requireLayout(sideIndex === 0 || sideIndex === 1, "fence side index");
+  const fences = prototype?.fence_pictures;
+  const fallbackLayer = sideIndex === 0 ? "elevated-lower-object" : "elevated-higher-object";
+  const layer = type === "rail-ramp"
+    ? (sideIndex === 0 ? (fences?.back_fence_render_layer ?? "lower-object-above-shadow") : (fences?.front_fence_render_layer ?? "object"))
+    : (sideIndex === 0 ? (fences?.back_fence_render_layer ?? fallbackLayer) : (fences?.front_fence_render_layer ?? fallbackLayer));
+  if (belowElevatedObject.has(layer)) return "back";
+  if (atOrAboveElevatedObject.has(layer)) return "front";
+  throw new RangeError("Unsupported rail layout: fence render layer " + layer);
+}
+
 const straight = "elevated-straight-rail";
 const half = "elevated-half-diagonal-rail";
 const curveA = "elevated-curved-rail-a";

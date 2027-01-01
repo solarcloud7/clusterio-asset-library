@@ -1,0 +1,468 @@
+// Universal consumer-agnostic entity picture selector driven solely by a resolved Factorio prototype.
+import {pictureBounds} from "../images/layers.js";
+import {machineDirections, machinePicture} from "../machines/index.js";
+import {hasArt, leftovers} from "../machines/leftovers.js";
+import {entityOrder} from "../machines/order.js";
+import {
+  cardinalDirections,
+  createCollector,
+  directionKeyKind,
+  eightWayDirections,
+  maxDirectionCount,
+  record,
+  sixteenDirections,
+} from "./rotated.js";
+
+export {pictureBounds} from "../images/layers.js";
+export const entityRuleVersion = 1;
+
+const directMachineTypes = new Set([
+  "reactor",
+  "lab",
+  "generator",
+  "boiler",
+  "burner-generator",
+  "rocket-silo",
+  "agricultural-tower",
+  "beacon",
+  "thruster",
+]);
+
+const specializedTypes = new Set([
+  "solar-panel",
+  "accumulator",
+  "lightning-attractor",
+  "lamp",
+  "programmable-speaker",
+  "power-switch",
+  "logistic-container",
+  "arithmetic-combinator",
+  "decider-combinator",
+  "constant-combinator",
+  "selector-combinator",
+  "display-panel",
+  "storage-tank",
+  "pump",
+  "wall",
+  "gate",
+  "train-stop",
+  "electric-pole",
+  "radar",
+  "construction-robot",
+  "logistic-robot",
+  "combat-robot",
+  "ammo-turret",
+  "electric-turret",
+  "fluid-turret",
+  "artillery-turret",
+  "car",
+  "roboport",
+  "inserter",
+  "cargo-landing-pad",
+  "cargo-bay",
+]);
+
+const commonIndirectExclusions = [
+  ["icon", "icon"],
+  ["icons", "icon"],
+  ["out_of_ammo_alert_icon", "interface"],
+  ["water_reflection", "reflection"],
+  ["radius_visualisation_picture", "interface"],
+  ["placeable_position_visualization", "interface"],
+  ["circuit_connector", "connections"],
+  ["circuit_connector_flipped", "connections"],
+  ["fluid_box", "connections"],
+  ["input_fluid_box", "connections"],
+  ["output_fluid_box", "connections"],
+  ["fluid_boxes", "connections"],
+  ["frozen_patch", "frozen"],
+  ["integration_patch", "ground-effect"],
+];
+
+function excludeIfArt(proto, c, pairs) {
+  for (const [key, reason] of pairs) {
+    if (Object.hasOwn(proto, key) && hasArt(proto[key])) c.exclude(key, reason);
+  }
+}
+
+function finalize(c) {
+  return {
+    layers: entityOrder(c.layers),
+    bounds: pictureBounds(c.layers),
+    gaps: c.gaps,
+    excluded: c.excluded,
+  };
+}
+
+function shouldDelegateToMachines(proto, options) {
+  if (!record(proto)) return false;
+  const type = proto.type;
+  if (directMachineTypes.has(type)) return true;
+  // Named 8-way folded turrets (e.g. railgun-turret) keep proven machinePicture parity.
+  if (type === "ammo-turret" && directionKeyKind(proto.folded_animation) === "8-way") return true;
+  // When caller requests fluid connection rendering on tanks/pumps/pipes, delegate directly to machines.
+  if (options.connections !== undefined && (type === "storage-tank" || type === "pump" || type === "pipe-to-ground" || type === "valve")) {
+    return true;
+  }
+  if (specializedTypes.has(type)) return false;
+  return proto.graphics_set !== undefined;
+}
+
+/**
+ * Determine the canonical direction list to inspect for a prototype.
+ */
+export function entityDirections(prototype) {
+  if (!record(prototype)) return [0];
+  const type = prototype.type;
+  if (directMachineTypes.has(type) || (!specializedTypes.has(type) && prototype.graphics_set !== undefined)) {
+    return machineDirections(prototype);
+  }
+  switch (type) {
+    case "solar-panel":
+    case "accumulator":
+    case "lightning-attractor":
+    case "lamp":
+    case "programmable-speaker":
+    case "power-switch":
+    case "logistic-container":
+    case "roboport":
+    case "cargo-landing-pad":
+    case "cargo-bay":
+    case "wall":
+      return [0];
+    case "arithmetic-combinator":
+    case "decider-combinator":
+    case "constant-combinator":
+    case "selector-combinator":
+    case "display-panel":
+    case "storage-tank":
+    case "pump":
+    case "gate":
+    case "train-stop":
+    case "inserter":
+    case "electric-pole":
+      return cardinalDirections;
+    case "construction-robot":
+    case "logistic-robot":
+    case "combat-robot":
+      return maxDirectionCount(prototype.idle) >= 16 ? sixteenDirections : eightWayDirections;
+    case "radar":
+    case "artillery-turret":
+    case "car":
+      return eightWayDirections;
+    case "ammo-turret":
+    case "electric-turret":
+    case "fluid-turret": {
+      if (directionKeyKind(prototype.folded_animation) === "8-way") return eightWayDirections;
+      if (maxDirectionCount(prototype.folded_animation) >= 16) return eightWayDirections;
+      return cardinalDirections;
+    }
+    default: {
+      const kind = directionKeyKind(prototype.pictures ?? prototype.picture ?? prototype.animation ?? prototype.sprites);
+      if (kind === "8-way") return eightWayDirections;
+      if (kind === "4-way") return cardinalDirections;
+      if (maxDirectionCount(prototype) >= 16) return eightWayDirections;
+      return [0];
+    }
+  }
+}
+
+function selectEntity(proto, options) {
+  const direction = options.direction ?? 0;
+  const frame = options.frame ?? 0;
+  const variation = options.variation ?? 0;
+  const c = createCollector({
+    direction,
+    frame,
+    variation,
+    pixelsPerTile: options.pixelsPerTile ?? 64,
+    roles: options.roles ?? ["body", "glow"],
+  });
+  const type = proto.type;
+
+  switch (type) {
+    case "solar-panel":
+      c.visit(proto.picture, "picture");
+      if (proto.overlay) c.visit(proto.overlay, "overlay", {order: 1});
+      break;
+    case "accumulator":
+    case "lightning-attractor":
+      if (record(proto.chargable_graphics)) {
+        c.visit(proto.chargable_graphics.picture, "chargable_graphics.picture");
+        for (const [k, reason] of [["charge_animation", "activity"], ["discharge_animation", "activity"], ["charge_light", "light-source"], ["discharge_light", "light-source"]]) {
+          if (Object.hasOwn(proto.chargable_graphics, k) && hasArt(proto.chargable_graphics[k])) {
+            c.exclude("chargable_graphics." + k, reason);
+          }
+        }
+      } else {
+        c.gap("chargable_graphics", "missing-graphics");
+      }
+      excludeIfArt(proto, c, [["stateless_visualisation", "activity"]]);
+      break;
+    case "lamp":
+      c.visit(proto.picture_off, "picture_off");
+      excludeIfArt(proto, c, [["picture_on", "activity"], ["light", "light-source"], ["light_when_colored", "light-source"]]);
+      break;
+    case "programmable-speaker":
+      c.visit(proto.sprite, "sprite");
+      break;
+    case "power-switch":
+      c.visit(proto.power_on_animation, "power_on_animation", {frame: 0});
+      if (proto.led_off) c.visit(proto.led_off, "led_off", {order: 1});
+      excludeIfArt(proto, c, [["overlay_start", "activity"], ["overlay_loop", "activity"], ["led_on", "activity"]]);
+      break;
+    case "logistic-container":
+      if (record(proto.robot_door) && proto.robot_door.animation) {
+        c.visit(proto.robot_door.animation, "robot_door.animation", {frame: 0});
+      } else if (proto.animation) {
+        c.visit(proto.animation, "animation", {frame: 0});
+      } else if (proto.picture) {
+        c.visit(proto.picture, "picture");
+      } else {
+        c.gap("robot_door.animation", "missing-graphics");
+      }
+      break;
+    case "arithmetic-combinator":
+    case "decider-combinator":
+    case "constant-combinator":
+    case "selector-combinator":
+    case "display-panel": {
+      c.visit(proto.sprites, "sprites");
+      const defaultSymbol = type === "arithmetic-combinator"
+        ? "multiply_symbol_sprites"
+        : type === "decider-combinator"
+          ? "less_symbol_sprites"
+          : type === "selector-combinator"
+            ? "max_symbol_sprites"
+            : null;
+      if (defaultSymbol && proto[defaultSymbol]) {
+        c.visit(proto[defaultSymbol], defaultSymbol, {order: 1});
+      }
+      for (const [key, val] of Object.entries(proto)) {
+        if (key === defaultSymbol) continue;
+        if (key === "activity_led_sprites" || key.endsWith("_symbol_sprites") || key === "stack_size_sprites" || key === "rocket_capacity_sprites") {
+          if (hasArt(val)) c.exclude(key, "activity");
+        }
+      }
+      excludeIfArt(proto, c, [["screen_light", "light-source"], ["activity_led_light", "light-source"]]);
+      break;
+    }
+    case "storage-tank": {
+      if (record(proto.pictures)) {
+        const sheetFrame = direction % 8 === 0 ? 0 : 1;
+        c.visit(proto.pictures.picture, "pictures.picture", {sheetFrame});
+        for (const [k, reason] of [["fluid_background", "fluid"], ["window_background", "fluid"], ["flow_sprite", "fluid"], ["gas_flow", "fluid"], ["frozen_patch", "frozen"]]) {
+          if (Object.hasOwn(proto.pictures, k) && hasArt(proto.pictures[k])) {
+            c.exclude("pictures." + k, reason);
+          }
+        }
+      } else {
+        c.gap("pictures", "missing-graphics");
+      }
+      break;
+    }
+    case "pump":
+      c.visit(proto.animations, "animations", {frame: 0});
+      excludeIfArt(proto, c, [["fluid_animation", "fluid"], ["glass_pictures", "fluid"], ["wagon_connection_graphics", "connections"]]);
+      break;
+    case "wall":
+      if (record(proto.pictures)) {
+        c.visit(proto.pictures.single, "pictures.single");
+        for (const k of Object.keys(proto.pictures)) {
+          if (k !== "single" && hasArt(proto.pictures[k])) c.exclude("pictures." + k, "connections");
+        }
+      } else {
+        c.gap("pictures", "missing-graphics");
+      }
+      excludeIfArt(proto, c, [
+        ["connected_gate_visualization", "interface"],
+        ["wall_diode_green", "activity"],
+        ["wall_diode_red", "activity"],
+      ]);
+      break;
+    case "gate": {
+      const vertical = direction % 8 === 0;
+      const activeKey = vertical ? "vertical_animation" : "horizontal_animation";
+      const inactiveKey = vertical ? "horizontal_animation" : "vertical_animation";
+      c.visit(proto[activeKey], activeKey, {frame: 0});
+      excludeIfArt(proto, c, [
+        [inactiveKey, "direction"],
+        ["wall_patch", "connections"],
+        ["horizontal_rail_animation_left", "connections"],
+        ["horizontal_rail_animation_right", "connections"],
+        ["vertical_rail_animation_left", "connections"],
+        ["vertical_rail_animation_right", "connections"],
+        ["vertical_rail_base", "connections"],
+        ["horizontal_rail_base", "connections"],
+      ]);
+      break;
+    }
+    case "train-stop":
+      c.visit(proto.animations, "animations", {frame: 0});
+      if (proto.top_animations) c.visit(proto.top_animations, "top_animations", {frame: 0, renderLayer: "train-stop-top"});
+      excludeIfArt(proto, c, [["rail_overlay_animations", "connections"], ["light1", "light-source"], ["light2", "light-source"]]);
+      break;
+    case "electric-pole":
+      c.visit(proto.pictures, "pictures");
+      break;
+    case "radar":
+      c.visit(proto.pictures, "pictures");
+      break;
+    case "construction-robot":
+    case "logistic-robot":
+    case "combat-robot":
+      c.visit(proto.idle, "idle", {frame: 0});
+      excludeIfArt(proto, c, [
+        ["in_motion", "activity"],
+        ["idle_with_cargo", "activity"],
+        ["in_motion_with_cargo", "activity"],
+        ["working", "activity"],
+        ["shadow_idle", "shadow"],
+        ["shadow_in_motion", "shadow"],
+        ["shadow_idle_with_cargo", "shadow"],
+        ["shadow_in_motion_with_cargo", "shadow"],
+        ["shadow_working", "shadow"],
+        ["sparks", "activity"],
+        ["smoke", "activity"],
+      ]);
+      break;
+    case "ammo-turret":
+    case "electric-turret":
+    case "fluid-turret": {
+      if (record(proto.graphics_set)) {
+        if (proto.graphics_set.base_visualisation) {
+          const base = proto.graphics_set.base_visualisation;
+          c.visit(base.animation ?? base, "graphics_set.base_visualisation" + (base.animation ? ".animation" : ""), {
+            frame: 0,
+            renderLayer: base.render_layer ?? "lower-object",
+            order: base.secondary_draw_order ?? 0,
+          });
+        }
+        if (Object.hasOwn(proto.graphics_set, "water_reflection") && hasArt(proto.graphics_set.water_reflection)) {
+          c.exclude("graphics_set.water_reflection", "reflection");
+        }
+      }
+      const effect = proto.special_effect;
+      const uncharged = effect?.type === "mask-by-circle" && effect.min_radius === 0;
+      if (proto.folded_animation) {
+        c.visit(proto.folded_animation, "folded_animation", {
+          frame: 0,
+          uncharged,
+          renderLayer: proto.gun_animation_render_layer ?? "object",
+          order: proto.gun_animation_secondary_draw_order ?? 0,
+        });
+      } else {
+        c.gap("folded_animation", "missing-body");
+      }
+      excludeIfArt(proto, c, [
+        ["preparing_animation", "activity"],
+        ["prepared_animation", "activity"],
+        ["starting_attack_animation", "activity"],
+        ["attacking_animation", "activity"],
+        ["ending_attack_animation", "activity"],
+        ["folding_animation", "activity"],
+        ["energy_glow_animation", "activity"],
+        ["resource_indicator_animation", "activity"],
+        ["not_enough_fuel_indicator_picture", "interface"],
+        ["enough_fuel_indicator_picture", "interface"],
+        ["muzzle_animation", "activity"],
+        ["muzzle_light", "light-source"],
+      ]);
+      break;
+    }
+    case "artillery-turret":
+      c.visit(proto.base_picture, "base_picture", {renderLayer: proto.base_picture_render_layer ?? "lower-object", frame: 0});
+      if (proto.cannon_barrel_pictures) c.visit(proto.cannon_barrel_pictures, "cannon_barrel_pictures", {frame: 0, order: 1});
+      if (proto.cannon_base_pictures) c.visit(proto.cannon_base_pictures, "cannon_base_pictures", {frame: 0, order: 2});
+      break;
+    case "car":
+      c.visit(proto.animation, "animation", {frame: 0});
+      if (proto.turret_animation) c.visit(proto.turret_animation, "turret_animation", {frame: 0, order: 1});
+      excludeIfArt(proto, c, [["light", "light-source"], ["light_animation", "light-source"]]);
+      break;
+    case "roboport":
+      c.visit(proto.base, "base");
+      if (proto.base_patch) c.visit(proto.base_patch, "base_patch", {order: 1});
+      if (proto.door_animation_up) c.visit(proto.door_animation_up, "door_animation_up", {frame: 0, order: 2});
+      if (proto.door_animation_down) c.visit(proto.door_animation_down, "door_animation_down", {frame: 0, order: 2});
+      if (proto.base_animation) c.visit(proto.base_animation, "base_animation", {frame: 0, order: 3});
+      excludeIfArt(proto, c, [["recharging_animation", "activity"], ["recharging_light", "light-source"]]);
+      break;
+    case "inserter":
+      c.visit(proto.platform_picture, "platform_picture", {sheetFrame: direction / 4, frame: 0});
+      excludeIfArt(proto, c, [
+        ["hand_base_picture", "activity"],
+        ["hand_closed_picture", "activity"],
+        ["hand_open_picture", "activity"],
+        ["hand_base_shadow", "shadow"],
+        ["hand_closed_shadow", "shadow"],
+        ["hand_open_shadow", "shadow"],
+        ["hand_base_frozen", "frozen"],
+        ["hand_closed_frozen", "frozen"],
+        ["hand_open_frozen", "frozen"],
+        ["platform_frozen", "frozen"],
+      ]);
+      break;
+    case "cargo-landing-pad":
+    case "cargo-bay":
+      if (record(proto.graphics_set)) {
+        if (proto.graphics_set.picture !== undefined) c.visit(proto.graphics_set.picture, "graphics_set.picture");
+        if (proto.graphics_set.animation !== undefined) c.visit(proto.graphics_set.animation, "graphics_set.animation", {frame: 0});
+        for (const [k, reason] of [["connections", "connections"], ["hatch_definitions", "connections"], ["water_reflection", "reflection"]]) {
+          if (Object.hasOwn(proto.graphics_set, k) && hasArt(proto.graphics_set[k])) {
+            c.exclude("graphics_set." + k, reason);
+          }
+        }
+      } else {
+        c.gap("graphics_set", "missing-graphics");
+      }
+      if (type === "cargo-landing-pad" && record(proto.robot_door) && proto.robot_door.animation) {
+        c.visit(proto.robot_door.animation, "robot_door.animation", {frame: 0, order: 1});
+        excludeIfArt(proto, c, [
+          ["cargo_station_parameters", "connections"],
+          ["hatch_definitions", "connections"],
+          ["platform_graphics_set", "orientation"],
+        ]);
+      } else {
+        excludeIfArt(proto, c, [
+          ["robot_door", "activity"],
+          ["cargo_station_parameters", "connections"],
+          ["hatch_definitions", "connections"],
+          ["platform_graphics_set", "orientation"],
+        ]);
+      }
+      break;
+    default:
+      if (proto.picture) c.visit(proto.picture, "picture");
+      else if (proto.pictures) c.visit(proto.pictures, "pictures");
+      else if (proto.sprites) c.visit(proto.sprites, "sprites");
+      else if (proto.animation) c.visit(proto.animation, "animation", {frame: 0});
+      else c.gap("picture", "missing-graphics");
+      break;
+  }
+
+  excludeIfArt(proto, c, commonIndirectExclusions);
+  leftovers(proto, {layers: c.layers, gaps: c.gaps, excluded: c.excluded}, path => c.gap(path, "unsupported-artwork"));
+  if (!c.layers.length && !c.gaps.length && (options.roles ?? ["body", "glow"]).includes("body")) {
+    c.gap("picture", "missing-body");
+  }
+  return finalize(c);
+}
+
+/**
+ * Select static idle artwork layers for any resolved Factorio entity prototype.
+ * Delegates machines to machinePicture() and handles ordinary static, 4-way, rotated,
+ * and composite structures with path-aware shadow stripping and full declared bounds.
+ */
+export function entityPicture(prototype, options = {}) {
+  if (!record(prototype)) {
+    return {layers: [], bounds: null, gaps: [{path: "prototype", reason: "missing-prototype"}], excluded: []};
+  }
+  if (options.ghost || prototype.type === "entity-ghost") {
+    return {layers: [], bounds: null, gaps: [{path: "ghost", reason: "unsupported-ghost"}], excluded: []};
+  }
+  if (shouldDelegateToMachines(prototype, options)) {
+    return machinePicture(prototype, options);
+  }
+  return selectEntity(prototype, options);
+}

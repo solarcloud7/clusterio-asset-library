@@ -16,6 +16,9 @@ const files = [
   "client/remote.d.ts",
   "client/remote.js",
   "client/transport.js",
+  "entities/index.d.ts",
+  "entities/index.js",
+  "entities/rotated.js",
   "errors.js",
   "images/core.js",
   "images/image.js",
@@ -100,7 +103,7 @@ export function validateLibrary(key, pkg, paths, version) {
   assert.deepEqual(pkg.publishConfig, {access: "public", registry: "https://registry.npmjs.org/"});
   assert.deepEqual(paths.toSorted(), files, `Unexpected contents of ${key}`);
   assert.deepEqual(pkg.exports, {".": "./index.js", "./provider": "./provider.js",
-    "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./machines": "./machines/index.js",
+    "./offline": "./offline/index.js", "./belts": "./belts/index.js", "./entities": "./entities/index.js", "./machines": "./machines/index.js",
     "./natural": "./natural/index.js", "./pipes": "./pipes/index.js", "./testing": "./testing.js",
     "./rails": "./rails/index.js",
     "./rails/elevated": "./rails/elevated.js", "./rails/signals": "./rails/signals.js",

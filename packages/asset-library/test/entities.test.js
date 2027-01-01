@@ -1,0 +1,206 @@
+import assert from "node:assert/strict";
+import {mkdtemp, readdir, rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import test from "node:test";
+import {entityDirections, entityPicture, entityRuleVersion} from "../entities/index.js";
+import {hasNamedShadowSegment, isNamedShadowKey, layerRoleForPath} from "../images/layers.js";
+import {openCache, verifyRenderedImage} from "../offline/cache.js";
+import {fencePass} from "../rails/elevated.js";
+
+test("named shadow helpers catch unflagged shadow keys and ignore masks/shader maps", () => {
+  for (const key of [
+    "hand_base_shadow",
+    "hand_closed_shadow",
+    "hand_open_shadow",
+    "rocket_shadow_overlay_sprite",
+    "shadow_animation",
+    "shadow_sprite",
+    "shadow_idle",
+    "shadow_idle_with_cargo",
+    "shadow_in_motion",
+    "shadow_working",
+    "door_shadow",
+  ]) {
+    assert.equal(isNamedShadowKey(key), true, `Expected shadow key: ${key}`);
+    assert.equal(hasNamedShadowSegment(`root.${key}`), true, `Expected shadow segment: ${key}`);
+    assert.equal(layerRoleForPath({filename: "__base__/x.png"}, `root.${key}`), "shadow");
+  }
+  for (const key of [
+    "shadow_subtract_mask",
+    "shadow_mask",
+    "shadow_warp",
+    "shadow_alpha",
+    "shadow_shift",
+    "growth_variations",
+    "hand_base_picture",
+  ]) {
+    assert.equal(isNamedShadowKey(key), false, `Did not expect shadow key: ${key}`);
+    assert.equal(layerRoleForPath({filename: "__base__/x.png"}, `root.${key}`), "body");
+  }
+});
+
+test("entityPicture handles static, overlay, led_off, combinator symbols, and wall variations", () => {
+  assert.equal(entityRuleVersion, 1);
+
+  const solar = entityPicture({
+    type: "solar-panel",
+    name: "solar-panel",
+    picture: {layers: [{filename: "__base__/sp.png", width: 230, height: 224, scale: 0.5}]},
+    overlay: {layers: [{filename: "__base__/sp-ov.png", width: 214, height: 180, scale: 0.5}]},
+  });
+  assert.deepEqual(solar.gaps, []);
+  assert.equal(solar.layers.length, 2);
+
+  const sw = entityPicture({
+    type: "power-switch",
+    name: "power-switch",
+    power_on_animation: {layers: [{filename: "__base__/ps.png", width: 168, height: 138, frame_count: 2, scale: 0.5}]},
+    led_off: {filename: "__base__/ps-led.png", width: 48, height: 60, blend_mode: "additive", draw_as_glow: true, scale: 0.5},
+  });
+  assert.deepEqual(sw.gaps, []);
+  assert.equal(sw.layers.length, 2);
+  assert.equal(sw.layers[1].blend, "additive");
+
+  const ac = entityPicture({
+    type: "arithmetic-combinator",
+    name: "arithmetic-combinator",
+    sprites: {
+      north: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
+      east: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
+      south: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
+      west: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
+    },
+    multiply_symbol_sprites: {
+      north: {filename: "__base__/sym.png", x: 90, width: 30, height: 22, draw_as_glow: true, scale: 0.5},
+    },
+    plus_symbol_sprites: {
+      north: {filename: "__base__/sym.png", x: 30, width: 30, height: 22, draw_as_glow: true, scale: 0.5},
+    },
+  }, {direction: 0});
+  assert.deepEqual(ac.gaps, []);
+  assert.equal(ac.layers.length, 2);
+  assert.equal(ac.layers[1].blend, "normal");
+  assert.equal(ac.layers[1].region.left, 90);
+
+  const wallProto = {
+    type: "wall",
+    name: "stone-wall",
+    pictures: {
+      single: {
+        layers: [
+          {filename: "__base__/w.png", width: 64, height: 86, variation_count: 2, line_length: 2, scale: 0.5},
+          {filename: "__base__/w-sh.png", width: 98, height: 60, draw_as_shadow: true, scale: 0.5},
+        ],
+      },
+    },
+  };
+  assert.equal(entityPicture(wallProto, {variation: 0}).layers[0].region.left, 0);
+  assert.equal(entityPicture(wallProto, {variation: 1}).layers[0].region.left, 64);
+});
+
+test("entityPicture preserves full 66x76 construction-robot bounds and strips unflagged inserter shadows", () => {
+  const bot = {
+    type: "construction-robot",
+    name: "construction-robot",
+    idle: {filename: "__base__/bot.png", width: 66, height: 76, line_length: 16, direction_count: 16, shift: [0, -0.140625], scale: 0.5},
+    shadow_idle: {filename: "__base__/bot-sh.png", width: 112, height: 48, direction_count: 16},
+  };
+  assert.equal(entityDirections(bot).length, 16);
+  const pic = entityPicture(bot, {direction: 4});
+  assert.deepEqual(pic.gaps, []);
+  assert.equal(pic.layers.length, 1);
+  assert.equal(pic.layers[0].width, 66);
+  assert.equal(pic.layers[0].height, 76);
+  assert.equal(pic.layers[0].region.left, 4 * 66);
+  assert.equal(pic.bounds.width, 66);
+  assert.equal(pic.bounds.height, 76);
+  assert.ok(pic.excluded.some(e => e.path === "shadow_idle" && e.reason === "shadow"));
+
+  const inserter = {
+    type: "inserter",
+    name: "inserter",
+    platform_picture: {sheet: {filename: "__base__/plat.png", width: 105, height: 79, scale: 0.5}},
+    hand_base_picture: {filename: "__base__/hb.png", width: 32, height: 136, scale: 0.5},
+    hand_base_shadow: {filename: "__base__/hbs.png", width: 32, height: 136, scale: 0.5},
+    hand_closed_shadow: {filename: "__base__/hcs.png", width: 72, height: 164, scale: 0.5},
+    hand_open_shadow: {filename: "__base__/hos.png", width: 72, height: 164, scale: 0.5},
+  };
+  const insPic = entityPicture(inserter, {direction: 8});
+  assert.deepEqual(insPic.gaps, []);
+  assert.equal(insPic.layers.length, 1);
+  for (const sh of ["hand_base_shadow", "hand_closed_shadow", "hand_open_shadow"]) {
+    assert.ok(insPic.excluded.some(e => e.path === sh && e.reason === "shadow"), `Missing shadow exclusion for ${sh}`);
+  }
+});
+
+test("entityPicture handles logistic-container robot_door, leftovers, and ghosts", () => {
+  const chest = entityPicture({
+    type: "logistic-container",
+    name: "passive-provider-chest",
+    robot_door: {
+      animation: {
+        layers: [
+          {filename: "__base__/chest.png", width: 66, height: 74, frame_count: 7, scale: 0.5},
+          {filename: "__base__/chest-sh.png", width: 112, height: 46, repeat_count: 7, draw_as_shadow: true, scale: 0.5},
+        ],
+      },
+    },
+  });
+  assert.deepEqual(chest.gaps, []);
+  assert.equal(chest.layers.length, 1);
+
+  const leftover = entityPicture({
+    type: "solar-panel",
+    name: "custom-panel",
+    picture: {filename: "__base__/sp.png", width: 64, height: 64, scale: 0.5},
+    mystery_sprite: {filename: "__base__/mystery.png", width: 32, height: 32},
+  });
+  assert.ok(leftover.gaps.some(g => g.path === "mystery_sprite" && g.reason === "unsupported-artwork"));
+
+  const ghost = entityPicture({type: "solar-panel", name: "solar-panel"}, {ghost: true});
+  assert.equal(ghost.layers.length, 0);
+  assert.equal(ghost.gaps[0].reason, "unsupported-ghost");
+});
+
+test("fencePass classifies deck and ramp fence passes from prototype render layers", () => {
+  assert.equal(fencePass("elevated-straight-rail", 4, 0, {}), "back");
+  assert.equal(fencePass("elevated-straight-rail", 4, 1, {}), "front");
+  assert.equal(fencePass("rail-ramp", 4, 0, {
+    fence_pictures: {back_fence_render_layer: "lower-object-above-shadow", front_fence_render_layer: "object"},
+  }), "back");
+  assert.equal(fencePass("rail-ramp", 4, 1, {
+    fence_pictures: {back_fence_render_layer: "lower-object-above-shadow", front_fence_render_layer: "elevated-higher-object"},
+  }), "front");
+  assert.throws(() => fencePass("elevated-straight-rail", 0, 2, {}), RangeError);
+});
+
+test("verifyRenderedImage rejects invalid or empty renders before touching cache disk", async () => {
+  assert.throws(() => verifyRenderedImage({width: 0, height: 0, data: new Uint8Array(0)}, 0));
+  assert.throws(() => verifyRenderedImage({width: 4, height: 4, data: new Uint8Array(12)}, 4));
+  assert.throws(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2));
+
+  const dir = await mkdtemp(join(tmpdir(), "asset-cache-gate-"));
+  const cacheDir = await mkdtemp(join(tmpdir(), "asset-cache-store-"));
+  try {
+    const cache = await openCache({
+      directory: dir,
+      cacheDirectory: cacheDir,
+      game: "2.1.25",
+      mods: [{name: "base", version: "2.1.25"}],
+    });
+    await assert.rejects(
+      cache.materialize({key: "a".repeat(64), size: 2}, async () => ({
+        width: 2,
+        height: 2,
+        data: new Uint8Array(16), // all transparent
+      })),
+      /fully-transparent/,
+    );
+    assert.deepEqual(await readdir(join(cacheDir, "objects")), []);
+    assert.deepEqual(await readdir(join(cacheDir, "recipes")), []);
+  } finally {
+    await rm(dir, {recursive: true, force: true});
+    await rm(cacheDir, {recursive: true, force: true});
+  }
+});
