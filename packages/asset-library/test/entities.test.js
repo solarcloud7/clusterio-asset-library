@@ -611,6 +611,59 @@ test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pi
   const valveEast = entityPicture(valve, {direction: 4});
   assert.deepEqual(valveEast.gaps, []);
   assert.equal(valveEast.layers[0].filename, "__mod__/v-e.png");
+
+  // entityDirections covers ground rails, elevated rails, transitions, signals, and rolling stock.
+  assert.deepEqual(entityDirections({type: "straight-rail"}), [0, 2, 4, 6]);
+  assert.deepEqual(entityDirections({type: "elevated-half-diagonal-rail"}), [0, 2, 4, 6]);
+  assert.deepEqual(entityDirections({type: "curved-rail-a"}), [0, 2, 4, 6, 8, 10, 12, 14]);
+  assert.deepEqual(entityDirections({type: "rail-support", graphics_set: {structure: {layers: []}}}), [0, 1, 2, 3, 4, 5, 6, 7]);
+  assert.deepEqual(entityDirections({type: "rail-ramp"}), [0, 4, 8, 12]);
+  assert.equal(entityDirections({type: "rail-signal"}).length, 16);
+  assert.deepEqual(entityDirections({type: "locomotive"}), [0, 2, 4, 6, 8, 10, 12, 14]);
+
+  // pipeSides convenience resolves the matching pipe connection key and rejects conflicting options.
+  const pipeSidesPic = entityPicture(pipe, {pipeSides: {north: true, east: true, south: true, west: true}});
+  assert.deepEqual(pipeSidesPic.gaps, []);
+  assert.equal(pipeSidesPic.layers[0].filename, "__base__/p-cross.png");
+  assert.equal(entityPicture(pipe, {pipePicture: "cross", pipeSides: {north: false, east: false, south: false, west: false}}).gaps[0].reason, "invalid-options");
+
+  // connections: "all-open" opens all fluid ports in a single call without double-probing.
+  const fluidAsm = {
+    type: "assembling-machine",
+    name: "chem",
+    graphics_set: {animation: {filename: "__base__/chem.png", width: 64, height: 64, frame_count: 1, scale: 0.5}},
+    fluid_boxes: [{
+      pipe_connections: [{direction: 0, position: [0, -1]}],
+      pipe_covers: {
+        north: {filename: "__base__/cov-n.png", width: 32, height: 32, scale: 0.5},
+        east: {filename: "__base__/cov-e.png", width: 32, height: 32, scale: 0.5},
+        south: {filename: "__base__/cov-s.png", width: 32, height: 32, scale: 0.5},
+        west: {filename: "__base__/cov-w.png", width: 32, height: 32, scale: 0.5},
+      },
+    }],
+  };
+  const openPic = entityPicture(fluidAsm, {direction: 0, connections: "all-open"});
+  assert.deepEqual(openPic.gaps, []);
+  assert.equal(openPic.connections.length, 1);
+  assert.equal(openPic.connections[0].state, "open");
+  assert.ok(openPic.layers.some(l => l.filename === "__base__/cov-n.png"));
+
+  // fusion-generator supports connections: "all-open" without unknown-connection gaps on plasma inlets.
+  const fusionGen = {
+    type: "fusion-generator",
+    name: "fusion-generator",
+    graphics_set: {
+      north_graphics_set: {
+        animation: {filename: "__sa__/fg-n.png", width: 64, height: 64, frame_count: 1, scale: 0.5},
+        fluid_input_graphics: [{sprite: {filename: "__sa__/inlet.png", width: 32, height: 32, scale: 0.5}}],
+      },
+    },
+    input_fluid_box: {pipe_connections: [{direction: 0, position: [0, -1]}]},
+  };
+  const fgOpen = entityPicture(fusionGen, {direction: 0, connections: "all-open"});
+  assert.deepEqual(fgOpen.gaps, []);
+  assert.equal(fgOpen.layers.length, 1);
+  assert.ok(fgOpen.excluded.some(e => e.path === "graphics_set.north_graphics_set.fluid_input_graphics[0]" && e.reason === "connections"));
 });
 
 test("underground-belt handles missing belt_animation_set, beltType/sideLoading, and underground_remove_belts_sprite", () => {

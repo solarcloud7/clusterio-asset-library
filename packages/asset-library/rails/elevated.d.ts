@@ -1,3 +1,5 @@
+import type {MachineLayer} from "../machines/index.js";
+
 /** Standalone offline rules for elevated rails. */
 export declare const elevatedRuleVersion: 1;
 export function fencePass(type: DeckType | TransitionType, direction: number, sideIndex: 0 | 1, prototype?: Sheet): "back" | "front";
@@ -72,3 +74,15 @@ export function selectDeck<T>(state: Deck<T>, type: DeckType, direction: number,
     "metals" | "fence" | "foreground", T[]> | undefined;
 export function selectTransition<T>(state: Transition<T>, connected?: Connections, options?: FenceOptions):
   {object: T[]} | (RampFence<T> & {path: T[]; upper: T[]; front: T[]; back: T[]}) | undefined;
+
+export interface ElevatedLayerOptions {
+  /** Output pixels per tile. Defaults to 64. */
+  pixelsPerTile?: number;
+}
+
+/** Prepare normalized layers for one elevated deck direction, compatible with `selectDeck`. */
+export function deckLayers(type: DeckType, direction: number, prototype: Sheet,
+  options?: ElevatedLayerOptions): Deck<MachineLayer>;
+/** Prepare normalized layers for a rail-ramp or rail-support transition, compatible with `selectTransition`. */
+export function transitionLayers(type: TransitionType, direction: number, prototype: Sheet,
+  options?: ElevatedLayerOptions): Promise<Transition<MachineLayer>>;

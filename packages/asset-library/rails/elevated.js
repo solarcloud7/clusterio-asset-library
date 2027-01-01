@@ -306,3 +306,145 @@ export function selectDeck(state, type, d, connected, has, options = undefined) 
   const [foundation, structure, plates, metals] = state.layers;
   return {foundation, structure, plates, metals, fence: normal, foreground: near};
 }
+
+function spriteRole(sprite) {
+  return sprite?.draw_as_shadow ? "shadow" : sprite?.draw_as_glow ? "glow" : sprite?.draw_as_light ? "light" : "body";
+}
+
+function spriteColor(value) {
+  if (!value) return [1, 1, 1, 1];
+  const rgba = Array.isArray(value) ? value : [value.r, value.g, value.b, value.a];
+  const unit = rgba.some(v => v > 1) ? 255 : 1;
+  return [0, 0, 0, unit].map((missing, i) => Math.max(0, Math.min(1, (rgba[i] ?? missing) / unit)));
+}
+
+function normalizeSprite(sprite, {path, index = 0, columns = 1, offset = [0, 0], pixelsPerTile = 64, renderLayer = "elevated-object"}) {
+  requireLayout(sprite && typeof sprite === "object" && typeof sprite.filename === "string" && sprite.filename, "sprite filename");
+  const {x: sx, y: sy, position, width: sw, height: sh, size} = sprite;
+  const [ox, oy] = sx || sy || position === undefined ? [sx ?? 0, sy ?? 0]
+    : Array.isArray(position) ? position : [position?.x, position?.y];
+  const [pw, ph] = Array.isArray(size) ? size : [size, size];
+  const cw = sw ?? pw, ch = sh ?? ph;
+  const cols = sprite.line_length || columns || 1;
+  requireLayout(Number.isSafeInteger(ox) && ox >= 0 && Number.isSafeInteger(oy) && oy >= 0
+    && Number.isSafeInteger(cw) && cw > 0 && Number.isSafeInteger(ch) && ch > 0
+    && Number.isSafeInteger(cols) && cols > 0 && Number.isSafeInteger(index) && index >= 0, "sprite geometry");
+  const region = {left: ox + (index % cols) * cw, top: oy + Math.floor(index / cols) * ch, width: cw, height: ch};
+  const scale = sprite.scale ?? 1;
+  const rawShift = sprite.shift ?? [0, 0];
+  const own = Array.isArray(rawShift) ? [rawShift[0], rawShift[1]] : [rawShift?.x, rawShift?.y];
+  const shift = [own[0] + offset[0], own[1] + offset[1]];
+  const tint = spriteColor(sprite.tint);
+  requireLayout(Number.isFinite(scale) && scale > 0 && shift.every(Number.isFinite) && tint.every(Number.isFinite), "sprite transform");
+  const width = Math.round(region.width * scale * pixelsPerTile / 32);
+  const height = Math.round(region.height * scale * pixelsPerTile / 32);
+  const x = Math.round(shift[0] * pixelsPerTile - width / 2);
+  const y = Math.round(shift[1] * pixelsPerTile - height / 2);
+  requireLayout(width > 0 && height > 0 && Number.isSafeInteger(x) && Number.isSafeInteger(y), "sprite bounds");
+  return {
+    path, role: spriteRole(sprite), filename: sprite.filename, region, frames: 1, animationSpeed: 1,
+    scale, shift, x, y, width, height, renderLayer, secondaryDrawOrder: 0,
+    blend: sprite.blend_mode ?? "normal", tint,
+    tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
+  };
+}
+
+function splitAtCutY(layer, cutY, pixelsPerTile) {
+  if (cutY == null) return [[layer], []];
+  const cutPx = Math.round(cutY * pixelsPerTile);
+  if (cutPx <= layer.y) return [[layer], []];
+  if (cutPx >= layer.y + layer.height) return [[], [layer]];
+  const upperH = cutPx - layer.y, lowerH = (layer.y + layer.height) - cutPx;
+  const {left, top, width: rw, height: rh} = layer.region;
+  const srcSplit = rh > 1 ? Math.max(1, Math.min(rh - 1, Math.round((upperH / layer.height) * rh))) : rh;
+  const upper = {
+    ...layer, y: layer.y, height: upperH,
+    shift: [layer.shift[0], (layer.y + upperH / 2) / pixelsPerTile],
+    region: {left, top, width: rw, height: srcSplit},
+  };
+  const lower = {
+    ...layer, y: cutPx, height: lowerH,
+    shift: [layer.shift[0], (cutPx + lowerH / 2) / pixelsPerTile],
+    region: {left, top: top + srcSplit, width: rw, height: Math.max(1, rh - srcSplit)},
+  };
+  return [[lower], [upper]];
+}
+
+const visibleRoles = new Set(["body", "glow"]);
+
+function validateLayerOptions(options) {
+  const {pixelsPerTile = 64} = options ?? {};
+  requireLayout(Number.isFinite(pixelsPerTile) && pixelsPerTile > 0, "pixelsPerTile");
+  return {pixelsPerTile};
+}
+
+/** Prepare normalized layers for one elevated deck direction, compatible with `selectDeck`. */
+export function deckLayers(type, direction, prototype, options = {}) {
+  const {pixelsPerTile} = validateLayerOptions(options);
+  const deck = deckPictures(type, direction, prototype, (sprite, col1, count) => {
+    const list = Array.isArray(sprite?.layers) ? sprite.layers : [sprite];
+    const visible = list.filter(s => visibleRoles.has(spriteRole(s)));
+    requireLayout(visible.length === 1, "expected one visible layer per deck strip");
+    const s = visible[0];
+    return [normalizeSprite(s, {
+      path: `deck[${col1}]`,
+      index: col1 - 1,
+      columns: s.line_length || s.variation_count || count || 1,
+      pixelsPerTile,
+      renderLayer: "elevated-object",
+    })];
+  });
+  const order = prototype.pictures.render_layers;
+  const deckRenderLayers = [order.stone_path_lower, order.stone_path, order.screw, order.metal];
+  for (let i = 0; i < 4; i++) deck.layers[i][0].renderLayer = deckRenderLayers[i];
+  const backRl = prototype.fence_pictures?.back_fence_render_layer ?? "elevated-lower-object";
+  const frontRl = prototype.fence_pictures?.front_fence_render_layer ?? "elevated-higher-object";
+  for (const [sideIndex, side] of deck.sides.entries()) {
+    const rl = sideIndex === 0 ? backRl : frontRl;
+    for (const seg of side) {
+      for (const pair of Object.values(seg)) {
+        pair[0][0].renderLayer = rl;
+        pair[1][0].renderLayer = rl;
+      }
+    }
+  }
+  return deck;
+}
+
+/** Prepare normalized layers for a rail-ramp or rail-support transition, compatible with `selectTransition`. */
+export async function transitionLayers(type, direction, prototype, options = {}) {
+  const {pixelsPerTile} = validateLayerOptions(options);
+  const state = await transitionPictures(type, direction, prototype, ({layers: sprites, index, offset, cutY, columns}) => {
+    const lower = [], upper = [];
+    for (let i = 0; i < sprites.length; i++) {
+      const sprite = sprites[i];
+      if (!visibleRoles.has(spriteRole(sprite))) continue;
+      const layer = normalizeSprite(sprite, {
+        path: `${type}[${i}]`,
+        index,
+        columns: sprite.line_length || sprite.direction_count || columns || 1,
+        offset,
+        pixelsPerTile,
+        renderLayer: "object",
+      });
+      const [lo, hi] = splitAtCutY(layer, cutY, pixelsPerTile);
+      lower.push(...lo);
+      upper.push(...hi);
+    }
+    return [lower, upper];
+  });
+  if (state.type === "rail-ramp") {
+    const a = prototype.pictures.render_layers, b = prototype.pictures.secondary_render_layers;
+    for (const l of state.path) l.renderLayer = a.stone_path;
+    for (const l of state.upper) l.renderLayer = b.stone_path;
+    for (const l of state.front) l.renderLayer = a.front_end;
+    for (const l of state.back) l.renderLayer = a.back_end;
+    for (const fence of Object.values(state.fences ?? {})) {
+      for (const l of fence.object) l.renderLayer = a.tie;
+      for (const l of fence.high) l.renderLayer = b.metal;
+      for (const l of fence.rear ?? []) l.renderLayer = prototype.fence_pictures?.back_fence_render_layer ?? "lower-object-above-shadow";
+      for (const l of fence.near ?? []) l.renderLayer = prototype.fence_pictures?.front_fence_render_layer ?? "elevated-higher-object";
+    }
+  }
+  return state;
+}

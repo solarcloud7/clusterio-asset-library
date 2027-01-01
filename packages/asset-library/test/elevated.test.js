@@ -2,8 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {
-  deckPictures, elevatedRuleVersion, fenceSections, rampFenceEnd, sampleRailSupport, selectDeck,
-  selectTransition, transitionDirection, transitionPictures,
+  deckLayers, deckPictures, elevatedRuleVersion, fenceSections, rampFenceEnd, sampleRailSupport, selectDeck,
+  selectTransition, transitionDirection, transitionLayers, transitionPictures,
 } from "@solarcloud7/clusterio-asset-library/rails/elevated";
 
 const straight = "elevated-straight-rail";
@@ -206,4 +206,89 @@ test("support sampling distinguishes a crop between samples from invalid native 
     {width: -1, height: -1}, {data: new Int8Array(4)}, {data: new Uint32Array(1)}, {data: []}]) {
     assert.throws(() => sampleRailSupport({...frame, ...change}), RangeError);
   }
+});
+
+test("deckLayers and transitionLayers yield normalized MachineLayers compatible with selectDeck and selectTransition", async () => {
+  const sprite = (filename, extra = {}) => ({filename, width: 128, height: 128, x: 0, y: 0, scale: 0.5, shift: [0, -3], ...extra});
+  const fenceStrip = (name, variation_count = 1) => ({
+    north: {layers: [sprite(`__er__/${name}.png`, {variation_count}), sprite(`__er__/${name}-shadow.png`, {draw_as_shadow: true, variation_count})]},
+  });
+  const side = name => ({
+    fence: fenceStrip(name), fence_upper: fenceStrip(name + "U"),
+    ends: [1, 2, 3, 4].map(n => fenceStrip(name + n)), ends_upper: [1, 2, 3, 4].map(n => fenceStrip(name + n + "U")),
+  });
+  const deckProto = {
+    pictures: {
+      render_layers: {stone_path_lower: "elevated-rail-stone-path-lower", stone_path: "elevated-rail-stone-path",
+        screw: "elevated-rail-screw", metal: "elevated-rail-metal",
+        front_end: "elevated-rail-above-metal", back_end: "elevated-rail-above-metal"},
+      north: {
+        stone_path_background: sprite("__er__/bg.png"),
+        stone_path: sprite("__er__/sp.png"),
+        backplates: sprite("__er__/bp.png"),
+        metals: sprite("__er__/m.png", {variation_count: 1}),
+      },
+    },
+    fence_pictures: {segment_count: 2, side_A: side("A"), side_B: side("B")},
+  };
+  const deck = deckLayers(straight, 0, deckProto);
+  const pickedDeck = selectDeck(deck, straight, 0, both, clear);
+  assert.equal(pickedDeck.metals[0].filename, "__er__/m.png");
+  assert.equal(pickedDeck.metals[0].renderLayer, "elevated-rail-metal");
+  assert.equal(pickedDeck.fence.length, 2);
+  assert.equal(pickedDeck.foreground.length, 2);
+  assert.equal(pickedDeck.fence[0].role, "body");
+
+  // rail-ramp splits sprite region cleanly at cutY in output pixel space and recomputes shift per half.
+  const rampSprite = filename => ({filename, width: 200, height: 400, x: 0, y: 0, scale: 0.5, shift: [0, 0]});
+  const endSheet = {filename: "__er__/end.png", width: 64, height: 64, x: 0, y: 0, scale: 0.5};
+  const rampSide = name => ({ends: [1, 2, 3, 4].map(n => ({north: rampSprite(`__er__/${name}${n}.png`), east: rampSprite(`__er__/${name}${n}-e.png`)}))});
+  const rampProto = {
+    pictures: {
+      render_layers: {stone_path: "rail-screw", tie: "object", front_end: "rail-metal", back_end: "elevated-rail-screw"},
+      secondary_render_layers: {stone_path: "elevated-rail-stone-path", metal: "elevated-higher-object"},
+      slice_origin: {north: [-10, -1], east: [-9, -1]},
+      north: {stone_path: rampSprite("__er__/ramp.png"), ties: rampSprite("__er__/base.png")},
+      east: {stone_path: rampSprite("__er__/ramp-e.png"), ties: rampSprite("__er__/base-e.png")},
+      front_rail_endings: {sheets: [endSheet]},
+      back_rail_endings: {sheets: [endSheet]},
+    },
+    fence_pictures: {side_A: rampSide("A"), side_B: rampSide("B")},
+  };
+  const ramp = await transitionLayers("rail-ramp", 0, rampProto);
+  const pickedRamp = selectTransition(ramp, [false, true]);
+  assert.equal(pickedRamp.upper[0].y, -200);
+  assert.equal(pickedRamp.upper[0].height, 136);
+  assert.deepEqual(pickedRamp.upper[0].shift, [0, (-200 + 136 / 2) / 64]);
+  assert.deepEqual(pickedRamp.upper[0].region, {left: 0, top: 0, width: 200, height: 136});
+  assert.equal(pickedRamp.path[0].y, -64);
+  assert.equal(pickedRamp.path[0].height, 264);
+  assert.deepEqual(pickedRamp.path[0].shift, [0, (-64 + 264 / 2) / 64]);
+  assert.deepEqual(pickedRamp.path[0].region, {left: 0, top: 136, width: 200, height: 264});
+  assert.equal(pickedRamp.front[0].shift[1], 8);
+  assert.deepEqual(pickedRamp.back, []);
+
+  // Horizontal rail-ramp (east) splits rear/near fence passes with recomputed shifts and render layers.
+  const eastRamp = await transitionLayers("rail-ramp", 4, rampProto);
+  const pickedEast = selectTransition(eastRamp, [true, false]);
+  assert.equal(pickedEast.rear.length, 2);
+  assert.equal(pickedEast.rear[0].renderLayer, "lower-object-above-shadow");
+  assert.equal(pickedEast.near.length, 2);
+  assert.equal(pickedEast.near[0].renderLayer, "elevated-higher-object");
+  assert.deepEqual(pickedEast.near[0].shift, [0, (-64 + 264 / 2) / 64]);
+  assert.deepEqual(pickedEast.near[1].shift, [0, (-200 + 136 / 2) / 64]);
+
+  // rail-support uses line_length when set, or falls back to direction_count when omitted.
+  const supportProto = {
+    graphics_set: {structure: {layers: [{filename: "__er__/pylon.png", width: 100, height: 120, scale: 0.5, direction_count: 8, back_equals_front: true, line_length: 4}]}},
+  };
+  const support = await transitionLayers("rail-support", 5, supportProto);
+  const pickedSupport = selectTransition(support);
+  assert.deepEqual(pickedSupport.object[0].region, {left: 100, top: 120, width: 100, height: 120});
+
+  const singleRowSupport = {
+    graphics_set: {structure: {layers: [{filename: "__er__/pylon-row.png", width: 100, height: 120, scale: 0.5, direction_count: 8, back_equals_front: true}]}},
+  };
+  const rowSupport = await transitionLayers("rail-support", 5, singleRowSupport);
+  assert.deepEqual(selectTransition(rowSupport).object[0].region, {left: 500, top: 0, width: 100, height: 120});
 });

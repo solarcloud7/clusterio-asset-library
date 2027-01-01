@@ -82,11 +82,12 @@ function plainTankLink(connection) {
 // Returns the connections, the visuals that belong to them, and what draws their pictures.
 export function connections(selection) {
   const {prototype, options: {connections: states, flipped, fluidEmpty}, sides, visitSide, gap, exclude} = selection;
+  const allOpen = states === "all-open";
   const known = new Set();
   const tank = prototype.type === "storage-tank" ? prototype.fluid_box : undefined;
   const plain = tank && !tank.enable_working_visualisations && !hasArt(tank);
   const rows = fluidBoxes(selection).flatMap(([root, box]) => list(box.pipe_connections).flatMap((connection, i) => {
-    const path = root + ".pipe_connections[" + i + "]", state = states[path];
+    const path = root + ".pipe_connections[" + i + "]", state = allOpen ? "open" : states[path];
     if (plain && box === tank && plainTankLink(connection)) {
       known.add(path);
       if (state === undefined) gap(path, "unknown-connection");
@@ -103,7 +104,7 @@ export function connections(selection) {
     return [];
   }));
   // These names come from the application, in any number and length. They stay out of the lists that are searched again.
-  const missing = Object.keys(states).filter(path => !known.has(path)).map(path => ({path, reason: "missing-connection"}));
+  const missing = allOpen ? [] : Object.keys(states).filter(path => !known.has(path)).map(path => ({path, reason: "missing-connection"}));
 
   // Only a crafting machine covers what its recipe doesn't use. Some have no covers while their recipe uses no fluid.
   const crafting = rows.filter(({root}) => root.startsWith("fluid_boxes"));

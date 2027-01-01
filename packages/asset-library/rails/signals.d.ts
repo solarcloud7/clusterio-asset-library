@@ -1,3 +1,5 @@
+import type {MachineLayer} from "../machines/index.js";
+
 /** Standalone daylight selection for regular and chain signals. */
 export declare const signalRuleVersion: 1;
 export type SignalType = "rail-signal" | "rail-chain-signal";
@@ -62,3 +64,12 @@ export function signalPictures<T>(type: SignalType, prototype: Record<string, un
 /** Missing evidence or incomplete frames return undefined for application fallback. */
 export function selectSignal<T>(table: SignalTable<T>, state: SignalState):
   Partial<Record<SignalPass, T[]>> | undefined;
+
+export interface SignalLayerOptions {
+  /** Output pixels per tile. Defaults to 64. */
+  pixelsPerTile?: number;
+}
+
+/** Build normalized layer tables for a rail-signal or rail-chain-signal, compatible with `selectSignal`. */
+export function signalLayers(type: SignalType, prototype: Record<string, unknown>, layer: RailLayer,
+  options?: SignalLayerOptions): Promise<SignalTable<MachineLayer[]>>;

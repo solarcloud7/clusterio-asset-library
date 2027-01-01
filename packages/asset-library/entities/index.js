@@ -5,7 +5,7 @@ import {machineDirections, machinePicture} from "../machines/index.js";
 import {hasArt, leftovers} from "../machines/leftovers.js";
 import {drawing, flag, optionGaps} from "../machines/options.js";
 import {entityOrder} from "../machines/order.js";
-import {pipePictures} from "../pipes/index.js";
+import {pipePicture, pipePictures} from "../pipes/index.js";
 import {
   cardinalDirections,
   createCollector,
@@ -145,12 +145,40 @@ function genericArtworkField(proto) {
   return null;
 }
 
+const railHalfDirections = Object.freeze([0, 2, 4, 6]);
+const supportDirections = Object.freeze([0, 1, 2, 3, 4, 5, 6, 7]);
+const validPipeSides = value => record(value) && ["north", "east", "south", "west"].every(k => typeof value[k] === "boolean");
+
 /**
  * Determine the canonical direction list to inspect for a prototype.
  */
 export function entityDirections(prototype) {
   if (!record(prototype)) return [0];
   const type = prototype.type;
+  switch (type) {
+    case "straight-rail":
+    case "half-diagonal-rail":
+    case "elevated-straight-rail":
+    case "elevated-half-diagonal-rail":
+      return railHalfDirections;
+    case "curved-rail-a":
+    case "curved-rail-b":
+    case "elevated-curved-rail-a":
+    case "elevated-curved-rail-b":
+    case "locomotive":
+    case "cargo-wagon":
+    case "fluid-wagon":
+    case "artillery-wagon":
+    case "infinity-cargo-wagon":
+      return eightWayDirections;
+    case "rail-support":
+      return supportDirections;
+    case "rail-ramp":
+      return cardinalDirections;
+    case "rail-signal":
+    case "rail-chain-signal":
+      return sixteenDirections;
+  }
   if (directMachineTypes.has(type) || (!specializedTypes.has(type) && prototype.graphics_set !== undefined)) {
     return machineDirections(prototype);
   }
@@ -224,11 +252,12 @@ const entityOptionRules = {
   frame: [natural, "invalid-frame"],
   ghost: [flag, "invalid-flag"],
   pipePicture: [value => typeof value === "string" && pipePictures.includes(/** @type {any} */ (value)), "invalid-state"],
+  pipeSides: [validPipeSides, "invalid-state"],
   heatPipePicture: [value => typeof value === "string" && heatPipePictures.includes(/** @type {any} */ (value)), "invalid-state"],
   beltType: [value => value === "input" || value === "output", "invalid-state"],
   sideLoading: [flag, "invalid-flag"],
   safe: [flag, "invalid-flag"],
-  connections: [value => value !== null && typeof value === "object" && !Array.isArray(value), "invalid-connections"],
+  connections: [value => value === "all-open" || (value !== null && typeof value === "object" && !Array.isArray(value)), "invalid-connections"],
 };
 
 const beltSideByDir = {0: "north", 4: "east", 8: "south", 12: "west"};
@@ -616,7 +645,11 @@ function selectEntity(proto, options) {
     }
     case "pipe":
     case "infinity-pipe": {
-      const picKey = options.pipePicture ?? "straight_vertical_single";
+      if (options.pipePicture !== undefined && options.pipeSides !== undefined) {
+        c.gap("pipeSides", "invalid-options");
+        break;
+      }
+      const picKey = options.pipeSides ? pipePicture(options.pipeSides) : (options.pipePicture ?? "straight_vertical_single");
       if (!record(proto.pictures)) {
         c.gap("pictures", "missing-graphics");
         break;
@@ -727,12 +760,15 @@ export function entityPicture(prototype, options = {}) {
     return {layers: [], bounds: null, gaps: [{path: "ghost", reason: "unsupported-ghost"}], excluded: []};
   }
   if (shouldDelegateToMachines(prototype, options)) {
-    const {variation, pipePicture, heatPipePicture, beltType, sideLoading, safe, ...machineOptions} = options;
+    const {variation, pipePicture: pipePic, pipeSides, heatPipePicture, beltType, sideLoading, safe, ...machineOptions} = options;
     if (variation !== undefined && !natural(variation)) {
       return {layers: [], bounds: null, gaps: [{path: "variation", reason: "invalid-frame"}], excluded: []};
     }
-    if (pipePicture !== undefined && (typeof pipePicture !== "string" || !pipePictures.includes(/** @type {any} */ (pipePicture)))) {
+    if (pipePic !== undefined && (typeof pipePic !== "string" || !pipePictures.includes(/** @type {any} */ (pipePic)))) {
       return {layers: [], bounds: null, gaps: [{path: "pipePicture", reason: "invalid-state"}], excluded: []};
+    }
+    if (pipeSides !== undefined && !validPipeSides(pipeSides)) {
+      return {layers: [], bounds: null, gaps: [{path: "pipeSides", reason: "invalid-state"}], excluded: []};
     }
     if (heatPipePicture !== undefined && (typeof heatPipePicture !== "string" || !heatPipePictures.includes(/** @type {any} */ (heatPipePicture)))) {
       return {layers: [], bounds: null, gaps: [{path: "heatPipePicture", reason: "invalid-state"}], excluded: []};

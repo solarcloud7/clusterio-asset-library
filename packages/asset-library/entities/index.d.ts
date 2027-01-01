@@ -21,6 +21,8 @@ export interface EntityOptions extends Omit<MachineOptions, "direction"> {
   variation?: number;
   /** Connection picture key for static pipe prototypes (defaults to "straight_vertical_single"). */
   pipePicture?: PipePicture;
+  /** Connected sides for static pipe prototypes (alternative to `pipePicture`). */
+  pipeSides?: {north: boolean; east: boolean; south: boolean; west: boolean};
   /** Connection picture key for static heat-pipe prototypes (defaults to "single"). */
   heatPipePicture?: HeatPipePicture;
   /** Underground belt hood direction ("input" default or "output"). */

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {readFile} from "node:fs/promises";
 import test from "node:test";
-import {groundColumns, profileGap, ruleVersion, uniformColumns} from "@solarcloud7/clusterio-asset-library/rails";
+import {groundColumns, groundRailLayers, profileGap, ruleVersion, uniformColumns} from "@solarcloud7/clusterio-asset-library/rails";
 
 const types = ["straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"];
 const pieces = ["stone_path_background", "stone_path", "ties", "backplates", "metals"];
@@ -225,6 +225,45 @@ test("a missing, corrupt or incompatible profile rejects every rail", () => {
 test("uniform columns enumerate a sheet without a profile", () => {
   for (const column of [1, 8]) assert.deepEqual(Object.entries(uniformColumns(column)), pieces.map(piece => [piece, column]));
   for (const column of [0, 9, 1.5, "1", undefined]) assert.throws(() => uniformColumns(column), RangeError);
+});
+
+test("groundRailLayers returns normalized MachineLayer descriptors and explicit gaps", () => {
+  const sheet = (name, variation_count = 4) => ({
+    filename: `__base__/graphics/${name}.png`, width: 256, height: 256, x: 0, y: 256, scale: 0.5, shift: [0, 0], variation_count,
+  });
+  const proto = {
+    type: "straight-rail",
+    name: "straight-rail",
+    pictures: {
+      render_layers: {stone_path_lower: "rail-stone-path-lower", stone_path: "rail-stone-path", tie: "rail-tie", screw: "rail-screw", metal: "rail-metal"},
+      north: {
+        stone_path_background: sheet("bg"),
+        stone_path: sheet("sp"),
+        ties: sheet("ties"),
+        backplates: sheet("bp"),
+        metals: sheet("metals"),
+        segment_visualisation_middle: {filename: "__base__/viz.png", width: 64, height: 64},
+      },
+      east: {metals: sheet("metals")},
+      rail_endings: {sheets: []},
+    },
+  };
+  const pic = groundRailLayers(proto, {
+    direction: 0,
+    columns1: {stone_path_background: 1, stone_path: 2, ties: 3, backplates: 4, metals: 4},
+  });
+  assert.deepEqual(pic.gaps, []);
+  assert.equal(pic.layers.length, 5);
+  assert.deepEqual(pic.layers.map(l => l.renderLayer), ["rail-stone-path-lower", "rail-stone-path", "rail-tie", "rail-screw", "rail-metal"]);
+  assert.deepEqual(pic.layers.map(l => l.region.left), [0, 256, 512, 768, 768]);
+  assert.deepEqual(pic.bounds, {width: 256, height: 256, anchorX: 128, anchorY: 128});
+  assert.ok(pic.excluded.some(e => e.path === "pictures.east" && e.reason === "direction"));
+  assert.ok(pic.excluded.some(e => e.path === "pictures.north.segment_visualisation_middle" && e.reason === "interface"));
+
+  // Out-of-range column vs variation_count and missing direction produce explicit gaps.
+  assert.equal(groundRailLayers(proto, {direction: 0, columns1: uniformColumns(5)}).gaps[0].reason, "invalid-frame");
+  assert.equal(groundRailLayers(proto, {direction: 2}).gaps[0].reason, "missing-direction");
+  assert.equal(groundRailLayers(proto, /** @type {any} */ ({direction: 1})).gaps[0].reason, "invalid-direction");
 });
 
 test("the published file stands alone", async () => {

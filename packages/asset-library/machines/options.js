@@ -27,8 +27,8 @@ const machine = {
   wet: [flag, "invalid-flag"],
   flipped: [flag, "invalid-flag"],
   enabledVisuals: [value => Array.isArray(value) && value.every(name => typeof name === "string" && name), "invalid-visuals"],
-  connections: [value => value !== null && typeof value === "object" && !Array.isArray(value) &&
-    Object.values(value).every(state => state === undefined || connectionStates.includes(state)), "invalid-connections"],
+  connections: [value => value === "all-open" || (value !== null && typeof value === "object" && !Array.isArray(value) &&
+    Object.values(value).every(state => state === undefined || connectionStates.includes(state))), "invalid-connections"],
 };
 
 /** @param {any} options @param {Record<string, any[]>} allowed */
