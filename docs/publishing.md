@@ -1,6 +1,6 @@
 # Release Clusterio Asset Library
 
-Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main`. Three workspace packages publish publicly in lockstep (`asset-library` -> `service` -> `plugin`): `@solarcloud7/clusterio-asset-library`, `@solarcloud7/factorio-asset-service`, and `@solarcloud7/clusterio-asset-library-plugin`. The workspace root and `packages/capture` stay private.
+Use [Publish Clusterio Asset Library](../.github/workflows/publish.yml) on `main`. Three workspace packages publish publicly in lockstep (`asset-library` -> `service` -> `plugin`): `@solarcloud7/clusterio-asset-library`, `@solarcloud7/factorio-asset-service`, and `@solarcloud7/clusterio-asset-library-plugin`. The workspace root stays private.
 
 After checks pass, the current `main` push publishes `0.0.1-canary.<N>` under npm `@canary` without a Git tag or GitHub Release. The build number is the larger of the workflow run number and one more than the highest published canary number, including older version lines. A push to a tag never starts this workflow.
 
