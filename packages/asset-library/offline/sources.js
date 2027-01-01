@@ -1,3 +1,4 @@
+import {createHash} from "node:crypto";
 import {readFile, realpath, stat} from "node:fs/promises";
 import {relative, isAbsolute, resolve, sep} from "node:path";
 import {promisify} from "node:util";
@@ -68,27 +69,34 @@ async function archive(path, mod) {
 export function openSources(roots) {
   const allowed = new Map(Object.entries(roots));
   const archives = new Map();
+
+  async function readTexture(ref) {
+    const [mod, key] = texturePath(ref);
+    const root = allowed.get(mod);
+    if (!root) return undefined;
+    if (root.endsWith(".zip")) {
+      if (!archives.has(mod)) archives.set(mod, archive(root, mod));
+      return (await archives.get(mod)).read(key);
+    }
+    const base = await realpath(root);
+    try {
+      const path = await realpath(resolve(base, key));
+      const rel = relative(base, path);
+      if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) throw new Error("Escaped mod root");
+      const info = await stat(path);
+      if (!info.isFile() || info.size > maxBytes) throw new Error("Invalid texture file");
+      return await readFile(path);
+    } catch (error) {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
   return {
-    async readTexture(ref) {
-      const [mod, key] = texturePath(ref);
-      const root = allowed.get(mod);
-      if (!root) return undefined;
-      if (root.endsWith(".zip")) {
-        if (!archives.has(mod)) archives.set(mod, archive(root, mod));
-        return (await archives.get(mod)).read(key);
-      }
-      const base = await realpath(root);
-      try {
-        const path = await realpath(resolve(base, key));
-        const rel = relative(base, path);
-        if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) throw new Error("Escaped mod root");
-        const info = await stat(path);
-        if (!info.isFile() || info.size > maxBytes) throw new Error("Invalid texture file");
-        return await readFile(path);
-      } catch (error) {
-        if (error.code === "ENOENT") return undefined;
-        throw error;
-      }
+    readTexture,
+    async digestTexture(ref) {
+      const bytes = await readTexture(ref);
+      return bytes ? createHash("sha256").update(bytes).digest("hex") : undefined;
     },
     async close() {
       for (const entry of await Promise.allSettled(archives.values())) {

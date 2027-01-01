@@ -1,4 +1,4 @@
-import type {DefinitionIdentity, ModPin, ResolvedDefinitions} from "../index.js";
+import type {AssetImage, AssetRoots, DefinitionIdentity, ModPin, ResolvedDefinitions} from "../index.js";
 import type {LayerRole, Region} from "../pipes/index.js";
 
 // Types marked as internal only describe the functions below. Their names can change.
@@ -111,3 +111,92 @@ export function resolveVerified(options: {
 /** Keep private copies of pinned mod archives until `build` ends. */
 export function withArchives<Options extends {roots: Readonly<Record<string, string>>; mods: readonly ModPin[]}, Result>(
   options: Options, build: (inputs: Options) => Promise<Result>): Promise<Result>;
+
+export interface RenderableLayer {
+  readonly path?: string;
+  readonly filename: string;
+  readonly region: Region;
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly tint?: Tint;
+  readonly tintAsOverlay?: boolean;
+  readonly blend?: string;
+  readonly runtimeTint?: boolean;
+  readonly applyTint?: string;
+  readonly recipeTint?: string;
+  readonly moduleTint?: string;
+}
+
+export interface UnresolvedLayerColor {
+  readonly path: string;
+  readonly color: string;
+}
+
+export interface LayerRendererCommonOptions {
+  readonly cacheVersion?: string | number | null;
+}
+
+export type LayerRendererOptions = LayerRendererCommonOptions & (
+  | {
+    readonly roots: AssetRoots;
+    readonly sources?: never;
+    readonly cacheDirectory?: string;
+    readonly getSourceDigest?: never;
+  }
+  | {
+    readonly roots?: never;
+    readonly sources: {getTexture(filename: string): Promise<AssetImage | undefined>};
+    readonly cacheDirectory?: undefined;
+    readonly getSourceDigest?: (filename: string) => Promise<string | null | undefined> | string | null | undefined;
+  }
+  | {
+    readonly roots?: never;
+    readonly sources: {getTexture(filename: string): Promise<AssetImage | undefined>};
+    readonly cacheDirectory: string;
+    readonly getSourceDigest: (filename: string) => Promise<string | null | undefined> | string | null | undefined;
+  }
+);
+
+export interface RenderLayersOptions {
+  readonly sourcePixelsPerTile?: number;
+  readonly pixelsPerTile?: number;
+  readonly allowEmpty?: boolean;
+}
+
+export interface RenderedLayers {
+  readonly width: number;
+  readonly height: number;
+  readonly data: Buffer;
+  readonly opaquePixels: number;
+  readonly unresolvedColors: readonly UnresolvedLayerColor[];
+  readonly cached: boolean;
+}
+
+export interface LayerRenderFailure {
+  readonly error: string;
+  readonly unresolvedColors: readonly UnresolvedLayerColor[];
+}
+
+export interface LayerRendererStats {
+  readonly hits: number;
+  readonly misses: number;
+  readonly rendered: number;
+}
+
+export interface LayerRenderer {
+  render(layers: readonly RenderableLayer[], options?: RenderLayersOptions): Promise<RenderedLayers | LayerRenderFailure>;
+  readonly stats: LayerRendererStats;
+  close(): Promise<void>;
+}
+
+/** Straight-alpha or additive RGBA compositing of a rectangular source onto a destination buffer. */
+export function compositeLayer(
+  dst: Uint8Array | Uint8ClampedArray, dstW: number, dstH: number,
+  src: Uint8Array | Uint8ClampedArray, srcW: number, srcH: number,
+  dx: number, dy: number, tint?: Tint, blend?: string,
+): void;
+
+/** Create a reusable offline layer renderer with optional verified content-addressed disk caching. */
+export function createLayerRenderer(options: LayerRendererOptions): Promise<LayerRenderer>;

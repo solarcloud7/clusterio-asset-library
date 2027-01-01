@@ -59,32 +59,48 @@ function versions(game, mods) {
 }
 
 /**
- * @internal Verify a rendered RGBA tile before writing it into the persistent cache.
+ * @internal Verify a rendered RGBA image before writing it into a persistent cache.
  * Rejects invalid dimensions and mismatched RGBA buffer lengths. Rejects fully
  * transparent renders when `allowEmpty` is false (callers supplying a legitimate
  * empty prototype icon should leave `allowEmpty` true).
+ *
+ * `size` may be a positive integer for square images, `{width, height}` for
+ * rectangular images, or `undefined` to validate only positive dimensions.
  */
 export function verifyRenderedImage(image, size, {allowEmpty = true} = {}) {
-  if (!image || !Number.isInteger(image.width) || !Number.isInteger(image.height)
-    || image.width !== size || image.height !== size || size <= 0) {
+  let expectedWidth, expectedHeight;
+  if (typeof size === "number") {
+    expectedWidth = size;
+    expectedHeight = size;
+  } else if (size !== undefined) {
+    if (typeof size !== "object" || size === null || Array.isArray(size)
+      || !Number.isSafeInteger(size.width) || !Number.isSafeInteger(size.height)
+      || size.width <= 0 || size.height <= 0) {
+      throw new Error("Refusing to cache image with invalid dimensions");
+    }
+    expectedWidth = size.width;
+    expectedHeight = size.height;
+  }
+  if (!image || !Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height)
+    || image.width <= 0 || image.height <= 0
+    || (expectedWidth !== undefined && (!Number.isSafeInteger(expectedWidth) || expectedWidth <= 0 || image.width !== expectedWidth))
+    || (expectedHeight !== undefined && (!Number.isSafeInteger(expectedHeight) || expectedHeight <= 0 || image.height !== expectedHeight))) {
     throw new Error("Refusing to cache image with invalid dimensions");
   }
   const expectedBytes = image.width * image.height * 4;
-  if (!image.data || image.data.length !== expectedBytes) {
+  if (!Number.isSafeInteger(expectedBytes)
+    || !(image.data instanceof Uint8Array || image.data instanceof Uint8ClampedArray)
+    || image.data.length !== expectedBytes) {
     throw new Error("Refusing to cache image with invalid RGBA buffer length");
   }
-  if (!allowEmpty) {
-    let hasVisiblePixel = false;
-    for (let i = 3; i < image.data.length; i += 4) {
-      if (image.data[i] !== 0) {
-        hasVisiblePixel = true;
-        break;
-      }
-    }
-    if (!hasVisiblePixel) {
-      throw new Error("Refusing to cache empty fully-transparent rendered image");
-    }
+  let opaquePixels = 0;
+  for (let i = 3; i < image.data.length; i += 4) {
+    if (image.data[i] !== 0) opaquePixels++;
   }
+  if (!allowEmpty && opaquePixels === 0) {
+    throw new Error("Refusing to cache empty fully-transparent rendered image");
+  }
+  return {opaquePixels};
 }
 
 export async function openCache({directory, cacheDirectory, game, mods}) {

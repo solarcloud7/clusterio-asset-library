@@ -155,13 +155,27 @@ export async function signal(prototype: Record<string, unknown>) {
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
 
-import {factorioBuild, limits, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
+import {compositeLayer, createLayerRenderer, factorioBuild, limits, textureSize} from "@solarcloud7/clusterio-asset-library/offline";
 import {digest, readPublication} from "@solarcloud7/clusterio-asset-library/provider";
 
-export async function buildTools(log: string, bytes: Buffer, directory: string) {
+export async function buildTools(log: string, bytes: Buffer, directory: string, prototype: Record<string, unknown>) {
   const build: number | undefined = factorioBuild(log)?.build;
   const {width} = textureSize(bytes);
   const {fingerprint} = await readPublication(directory, {packId: 42, revision: "example"});
+  const renderer = await createLayerRenderer({roots: {base: directory}, cacheDirectory: directory, cacheVersion: 1});
+  // @ts-expect-error roots and sources are mutually exclusive.
+  void createLayerRenderer({roots: {base: directory}, sources: {getTexture: async () => undefined}});
+  // @ts-expect-error caching with custom sources requires getSourceDigest.
+  void createLayerRenderer({sources: {getTexture: async () => undefined}, cacheDirectory: directory});
+  try {
+    const selected = entityPicture(prototype);
+    const rendered = await renderer.render(selected.layers, {sourcePixelsPerTile: 64, pixelsPerTile: 32});
+    if (!("error" in rendered)) {
+      compositeLayer(rendered.data, rendered.width, rendered.height, rendered.data, rendered.width, rendered.height, 0, 0);
+    }
+  } finally {
+    await renderer.close();
+  }
   return [build, width > limits.item, fingerprint === digest(bytes)];
 }
 
