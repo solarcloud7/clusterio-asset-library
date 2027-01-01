@@ -306,6 +306,9 @@ function selectEntity(proto, options) {
       c.visit(proto.pictures, "pictures");
       break;
     case "radar":
+      if (proto.integration_patch) {
+        c.visit(proto.integration_patch, "integration_patch", {renderLayer: "lower-object"});
+      }
       c.visit(proto.pictures, "pictures");
       break;
     case "construction-robot":
@@ -331,12 +334,24 @@ function selectEntity(proto, options) {
     case "fluid-turret": {
       if (record(proto.graphics_set)) {
         if (proto.graphics_set.base_visualisation) {
-          const base = proto.graphics_set.base_visualisation;
-          c.visit(base.animation ?? base, "graphics_set.base_visualisation" + (base.animation ? ".animation" : ""), {
-            frame: 0,
-            renderLayer: base.render_layer ?? "lower-object",
-            order: base.secondary_draw_order ?? 0,
-          });
+          const bv = proto.graphics_set.base_visualisation;
+          const entries = Array.isArray(bv) ? bv : [bv];
+          for (let i = 0; i < entries.length; i++) {
+            const entry = entries[i];
+            const path = Array.isArray(bv)
+              ? `graphics_set.base_visualisation[${i}]`
+              : "graphics_set.base_visualisation";
+            if (!record(entry)) continue;
+            if (entry.draw_when_no_energy === false) {
+              c.exclude(path, "activity");
+              continue;
+            }
+            c.visit(entry.animation ?? entry, path + (entry.animation ? ".animation" : ""), {
+              frame: 0,
+              renderLayer: entry.render_layer ?? "lower-object",
+              order: entry.secondary_draw_order ?? 0,
+            });
+          }
         }
         if (Object.hasOwn(proto.graphics_set, "water_reflection") && hasArt(proto.graphics_set.water_reflection)) {
           c.exclude("graphics_set.water_reflection", "reflection");
@@ -370,11 +385,14 @@ function selectEntity(proto, options) {
       ]);
       break;
     }
-    case "artillery-turret":
+    case "artillery-turret": {
+      const shift3 = Array.isArray(proto.cannon_base_shift) ? proto.cannon_base_shift : [0, 0, 0];
+      const baseOffset = [shift3[0] ?? 0, (shift3[1] ?? 0) - (shift3[2] ?? 0) * Math.SQRT1_2];
       c.visit(proto.base_picture, "base_picture", {renderLayer: proto.base_picture_render_layer ?? "lower-object", frame: 0});
-      if (proto.cannon_barrel_pictures) c.visit(proto.cannon_barrel_pictures, "cannon_barrel_pictures", {frame: 0, order: 1});
-      if (proto.cannon_base_pictures) c.visit(proto.cannon_base_pictures, "cannon_base_pictures", {frame: 0, order: 2});
+      if (proto.cannon_barrel_pictures) c.visit(proto.cannon_barrel_pictures, "cannon_barrel_pictures", {frame: 0, order: 1, offset: baseOffset});
+      if (proto.cannon_base_pictures) c.visit(proto.cannon_base_pictures, "cannon_base_pictures", {frame: 0, order: 2, offset: baseOffset});
       break;
+    }
     case "car":
       c.visit(proto.animation, "animation", {frame: 0});
       if (proto.turret_animation) c.visit(proto.turret_animation, "turret_animation", {frame: 0, order: 1});
@@ -389,7 +407,8 @@ function selectEntity(proto, options) {
       excludeIfArt(proto, c, [["recharging_animation", "activity"], ["recharging_light", "light-source"]]);
       break;
     case "inserter":
-      c.visit(proto.platform_picture, "platform_picture", {sheetFrame: direction / 4, frame: 0});
+      // inserter-platform.png columns are ordered south (0), west (1), north (2), east (3).
+      c.visit(proto.platform_picture, "platform_picture", {sheetFrame: (Math.floor(direction / 4) + 2) % 4, frame: 0});
       excludeIfArt(proto, c, [
         ["hand_base_picture", "activity"],
         ["hand_closed_picture", "activity"],

@@ -60,7 +60,13 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
     const ccw = sprite.counterclockwise === true;
     const maxAngle = backEqualsFront ? 8 : 16;
     const wrapped = backEqualsFront ? direction % 8 : direction % 16;
-    const scaled = wrapped * dirCount / maxAngle;
+    const angle = wrapped * 2 * Math.PI / maxAngle;
+    // Factorio projects 3D orientation through the camera pitch unless apply_projection is false.
+    const projected = sprite.apply_projection === false
+      ? angle
+      : Math.atan2(Math.sin(angle), Math.cos(angle) / Math.SQRT1_2);
+    const norm = ((projected / (2 * Math.PI)) % 1 + 1) % 1;
+    const scaled = norm * dirCount;
     const dirIndex = ccw ? (dirCount - Math.round(scaled)) % dirCount : Math.round(scaled) % dirCount;
     const frameIndex = frame % frameCount;
     cellIndex = dirIndex * frameCount + frameIndex;

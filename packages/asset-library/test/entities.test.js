@@ -120,7 +120,7 @@ test("entityPicture preserves full 66x76 construction-robot bounds and strips un
   const inserter = {
     type: "inserter",
     name: "inserter",
-    platform_picture: {sheet: {filename: "__base__/plat.png", width: 105, height: 79, scale: 0.5}},
+    platform_picture: {sheet: {filename: "__base__/plat.png", width: 105, height: 79, scale: 0.5, frames: 4}},
     hand_base_picture: {filename: "__base__/hb.png", width: 32, height: 136, scale: 0.5},
     hand_base_shadow: {filename: "__base__/hbs.png", width: 32, height: 136, scale: 0.5},
     hand_closed_shadow: {filename: "__base__/hcs.png", width: 72, height: 164, scale: 0.5},
@@ -129,9 +129,64 @@ test("entityPicture preserves full 66x76 construction-robot bounds and strips un
   const insPic = entityPicture(inserter, {direction: 8});
   assert.deepEqual(insPic.gaps, []);
   assert.equal(insPic.layers.length, 1);
+  assert.equal(insPic.layers[0].region.left, 0); // south = col 0
+  assert.equal(entityPicture(inserter, {direction: 0}).layers[0].region.left, 2 * 105); // north = col 2
+  assert.equal(entityPicture(inserter, {direction: 4}).layers[0].region.left, 3 * 105); // east = col 3
+  assert.equal(entityPicture(inserter, {direction: 12}).layers[0].region.left, 1 * 105); // west = col 1
   for (const sh of ["hand_base_shadow", "hand_closed_shadow", "hand_open_shadow"]) {
     assert.ok(insPic.excluded.some(e => e.path === sh && e.reason === "shadow"), `Missing shadow exclusion for ${sh}`);
   }
+});
+
+test("entityPicture handles apply_projection, radar integration_patch, array base_visualisation, and artillery shift", () => {
+  const carProj = entityPicture({
+    type: "car",
+    name: "car",
+    animation: {layers: [{filename: "__base__/car.png", width: 100, height: 100, direction_count: 64, line_length: 8, scale: 0.5}]},
+  }, {direction: 2});
+  // With apply_projection defaulting to true, d2 (45 deg) projects to index 6 (not 8).
+  assert.equal(carProj.layers[0].region.left, 6 * 100);
+
+  const radarNoProj = entityPicture({
+    type: "radar",
+    name: "radar",
+    integration_patch: {filename: "__base__/radar-base.png", width: 238, height: 216, scale: 0.5},
+    pictures: {layers: [{filename: "__base__/radar.png", width: 196, height: 254, direction_count: 64, line_length: 8, apply_projection: false, scale: 0.5}]},
+  }, {direction: 2});
+  assert.deepEqual(radarNoProj.gaps, []);
+  assert.equal(radarNoProj.layers.length, 2);
+  assert.equal(radarNoProj.layers[0].renderLayer, "lower-object");
+  assert.equal(radarNoProj.layers[1].region.left, 0);
+  assert.equal(radarNoProj.layers[1].region.top, 254); // index 8 on 8-col sheet
+
+  const tesla = entityPicture({
+    type: "electric-turret",
+    name: "tesla-turret",
+    graphics_set: {
+      base_visualisation: [
+        {animation: {layers: [{filename: "__base__/t-base.png", width: 268, height: 258, scale: 0.5}]}},
+        {draw_when_no_energy: false, animation: {layers: [{filename: "__base__/t-pow.png", width: 100, height: 100, scale: 0.5}]}},
+      ],
+    },
+    folded_animation: {layers: [{filename: "__base__/t-head.png", width: 132, height: 144, direction_count: 4, scale: 0.5}]},
+  }, {direction: 0});
+  assert.deepEqual(tesla.gaps, []);
+  assert.equal(tesla.layers.length, 2);
+  assert.ok(tesla.excluded.some(e => e.path === "graphics_set.base_visualisation[1]" && e.reason === "activity"));
+
+  const art = entityPicture({
+    type: "artillery-turret",
+    name: "artillery-turret",
+    cannon_base_shift: [0, 0, 1],
+    base_picture: {layers: [{filename: "__base__/a-base.png", width: 200, height: 200, scale: 0.5}]},
+    cannon_barrel_pictures: {layers: [{filename: "__base__/a-bar.png", width: 200, height: 200, direction_count: 1, scale: 0.5}]},
+    cannon_base_pictures: {layers: [{filename: "__base__/a-cb.png", width: 200, height: 200, direction_count: 1, scale: 0.5}]},
+  }, {direction: 0});
+  assert.deepEqual(art.gaps, []);
+  assert.equal(art.layers.length, 3);
+  assert.ok(art.layers[1].shift[1] < -0.7 && art.layers[1].shift[1] > -0.72);
+  assert.equal(art.layers[1].secondaryDrawOrder, 1);
+  assert.equal(art.layers[2].secondaryDrawOrder, 2);
 });
 
 test("entityPicture handles logistic-container robot_door, leftovers, and ghosts", () => {
