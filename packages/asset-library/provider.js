@@ -1,7 +1,12 @@
+/**
+ * @deprecated Legacy offline catalog provider helpers retained for `0.8.0` backwards compatibility only.
+ * New callers should use the v1 service client (`AssetLibrary.connectService`) or `@solarcloud7/clusterio-asset-library/offline`.
+ */
 // Private plugin bridge. Worker data crosses threads, readers never do.
 import {createReader, unchanged, loadCatalog, prepareInventory} from "./reader/internal.js";
 export {digest, validateIndex} from "./reader/catalog.js";
 
+/** @deprecated Retained for `0.8.0` backwards compatibility only. */
 export async function readPublication(directory, spec, openReader) {
   const catalog = await loadCatalog(directory, spec);
   if (!openReader) return {fingerprint: catalog.fingerprint};

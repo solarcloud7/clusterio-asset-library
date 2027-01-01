@@ -136,6 +136,8 @@ export interface UnresolvedLayerColor {
 
 export interface LayerRendererCommonOptions {
   readonly cacheVersion?: string | number | null;
+  /** Maximum in-memory decoded RGBA texture cache budget in bytes (default 256 MiB; 0 disables caching). */
+  readonly maxDecodedBytes?: number;
 }
 
 export type LayerRendererOptions = LayerRendererCommonOptions & (

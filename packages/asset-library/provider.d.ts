@@ -1,8 +1,15 @@
+/**
+ * @deprecated Legacy offline catalog provider helpers retained for `0.8.0` backwards compatibility only.
+ * New callers should use the v1 service client (`AssetLibrary.connectService`) or `@solarcloud7/clusterio-asset-library/offline`.
+ */
 import type {CatalogIndex, DefinitionIdentity, ModPin} from "./index.js";
 
 // Types marked as internal only describe the functions below. Their names can change.
 
-/** Lowercase hexadecimal SHA-256. */
+/**
+ * Lowercase hexadecimal SHA-256.
+ * @deprecated Retained for `0.8.0` backwards compatibility only.
+ */
 export function digest(data: string | Uint8Array): string;
 
 /** @internal */
@@ -15,7 +22,10 @@ export interface CatalogScope {
   /** Also compare the game, mods and startup settings with the catalog's identity. */
   settingsSha256?: string;
 }
-/** Throws if the index is damaged or belongs to another pack or revision. */
+/**
+ * Throws if the index is damaged or belongs to another pack or revision.
+ * @deprecated Retained for `0.8.0` backwards compatibility only.
+ */
 export function validateIndex(index: CatalogIndex, scope: CatalogScope): void;
 
 /** Verified catalog data that can cross a worker boundary. @internal */
@@ -28,7 +38,9 @@ export interface CatalogData {
   groups: Map<string, unknown>;
   inventory: Map<string, unknown>;
 }
+/** @deprecated Retained for `0.8.0` backwards compatibility only. */
 export function readPublication(directory: string, spec: CatalogScope, openReader: true): Promise<CatalogData>;
+/** @deprecated Retained for `0.8.0` backwards compatibility only. */
 export function readPublication(directory: string, spec: CatalogScope, openReader?: false): Promise<{fingerprint: string}>;
 
 /** @internal */
@@ -53,7 +65,10 @@ export interface CatalogReader {
   inventoryV1(categories: Iterable<string>): {category: string; type: string; name: string; digest: string}[];
   listIcons(category: string): Generator<{type: string; name: string}>;
 }
-/** Keeps one publication open at a time. `runWorker` calls `readPublication`, normally in a worker. */
+/**
+ * Keeps one publication open at a time. `runWorker` calls `readPublication`, normally in a worker.
+ * @deprecated Retained for `0.8.0` backwards compatibility only.
+ */
 export function createReaders(queue: {
   catalog(packId: number): CatalogPublication | undefined;
   invalidate(publication: CatalogPublication): void;

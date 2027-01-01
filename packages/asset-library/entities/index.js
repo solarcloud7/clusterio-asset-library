@@ -1,7 +1,7 @@
 // Universal consumer-agnostic entity picture selector driven solely by a resolved Factorio prototype.
 import {pictureBounds} from "../images/layers.js";
 import {natural} from "../machines/frames.js";
-import {machineDirections, machinePicture} from "../machines/index.js";
+import {directMachineTypes as directMachineList, machineDirections, machinePicture} from "../machines/index.js";
 import {hasArt, leftovers} from "../machines/leftovers.js";
 import {drawing, flag, optionGaps} from "../machines/options.js";
 import {entityOrder} from "../machines/order.js";
@@ -19,17 +19,7 @@ import {
 export {pictureBounds} from "../images/layers.js";
 export const entityRuleVersion = 1;
 
-const directMachineTypes = new Set([
-  "reactor",
-  "lab",
-  "generator",
-  "boiler",
-  "burner-generator",
-  "rocket-silo",
-  "agricultural-tower",
-  "beacon",
-  "thruster",
-]);
+const directMachineTypes = new Set(directMachineList);
 
 const specializedTypes = new Set([
   "solar-panel",

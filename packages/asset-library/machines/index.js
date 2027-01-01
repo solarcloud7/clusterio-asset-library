@@ -19,6 +19,7 @@ export {drawingOrder, renderLayers} from "./order.js";
 export {applyTints, blendForceMask, recipeTints} from "./tints.js";
 export {connectionStates} from "./connections.js";
 export {machineDirections} from "./idle.js";
+export {directMachineTypes} from "./direct.js";
 export {exclusionReasons, gapReasons} from "./reasons.js";
 
 const sides = ["north", "east", "south", "west"];

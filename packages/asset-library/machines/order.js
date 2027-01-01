@@ -23,7 +23,7 @@ function place({renderLayer}) {
 }
 
 // Which of two parts of a map is further in front. `x` and `y` are the position of the entity that the part belongs to.
-// The README says which of these steps are certain.
+// docs/selectors.md says which of these steps are certain.
 export const drawingOrder = (a, b) =>
   place(a.layer) - place(b.layer) ||
   a.y + (a.layer.depth ?? 0) - b.y - (b.layer.depth ?? 0) ||

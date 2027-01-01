@@ -217,3 +217,118 @@ test("rejects empty transparent renders, invalid regions, corrupt PNGs, and writ
   assert.equal("error" in custom, false);
   assert.equal(custom.opaquePixels, 16);
 });
+
+test("deduplicates getSourceDigest per render across layers sharing a sheet", async t => {
+  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-dedup-"));
+  t.after(() => rm(tmp, {recursive: true, force: true}));
+  const cacheDir = join(tmp, "cache");
+  const digestCalls = new Map();
+  const img = {width: 8, height: 8, async toRGBA() { return Buffer.alloc(8 * 8 * 4, 255); }};
+  const r = await createLayerRenderer({
+    sources: {getTexture: async () => img},
+    cacheDirectory: cacheDir,
+    getSourceDigest: async filename => {
+      digestCalls.set(filename, (digestCalls.get(filename) ?? 0) + 1);
+      return "a".repeat(64);
+    },
+  });
+  t.after(() => r.close());
+
+  const shared = "__base__/graphics/sheet.png";
+  const layers = [
+    {path: "a", filename: shared, region: {left: 0, top: 0, width: 4, height: 4}, x: -4, y: -4, width: 4, height: 4},
+    {path: "b", filename: shared, region: {left: 4, top: 0, width: 4, height: 4}, x: 0, y: -4, width: 4, height: 4},
+    {path: "c", filename: shared, region: {left: 0, top: 4, width: 4, height: 4}, x: -4, y: 0, width: 4, height: 4},
+  ];
+  const cold = await r.render(layers);
+  assert.equal("error" in cold, false);
+  assert.equal(cold.cached, false);
+  assert.equal(digestCalls.get(shared), 1);
+
+  const warm = await r.render(layers);
+  assert.equal("error" in warm, false);
+  assert.equal(warm.cached, true);
+  assert.equal(digestCalls.get(shared), 2);
+});
+
+test("warm repeated renders hit cache on directory and .zip roots and invalidate on loose-file mutation or deletion", async t => {
+  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-warm-"));
+  t.after(() => rm(tmp, {recursive: true, force: true}));
+  const baseDir = join(tmp, "base"), cacheDir = join(tmp, "cache");
+  await mkdir(join(baseDir, "graphics"), {recursive: true});
+  const texPath = join(baseDir, "graphics", "tile.png");
+  await writeFile(texPath, makePng(16, 16, [15, 160, 220, 255]));
+
+  const layer = {path: "p", filename: "__base__/graphics/tile.png", region: {left: 0, top: 0, width: 16, height: 16}, x: -8, y: -8, width: 16, height: 16};
+  const rDir = await createLayerRenderer({roots: {base: baseDir}, cacheDirectory: cacheDir});
+  t.after(() => rDir.close());
+
+  const c1 = await rDir.render([layer]);
+  const c2 = await rDir.render([layer]);
+  const c3 = await rDir.render([layer]);
+  assert.equal("error" in c1 || "error" in c2 || "error" in c3, false);
+  assert.deepEqual([c1.cached, c2.cached, c3.cached], [false, true, true]);
+  assert.deepEqual(rDir.stats, {hits: 2, misses: 1, rendered: 1});
+
+  // Mutate loose file on disk -> stat-validated digest cache must invalidate immediately.
+  await writeFile(texPath, makePng(16, 16, [240, 30, 50, 255]));
+  const mutated = await rDir.render([layer]);
+  assert.equal("error" in mutated, false);
+  assert.equal(mutated.cached, false);
+  assert.deepEqual(pixelAt(mutated.data, 16, 8, 8), [240, 30, 50, 255]);
+
+  // Delete loose file -> digest cache drops entry and render reports missing-texture.
+  await unlink(texPath);
+  const deleted = await rDir.render([layer]);
+  assert.equal("error" in deleted && deleted.error, "missing-texture:__base__/graphics/tile.png");
+
+  // Warm repeated + concurrent renders against a .zip root reuse memoized entry digests.
+  const zipPath = join(tmp, "base_2.1.25.zip");
+  await writeZip(zipPath, [["base_2.1.25/graphics/tile.png", makePng(16, 16, [70, 210, 90, 255])]]);
+  const rZip = await createLayerRenderer({roots: {base: zipPath}, cacheDirectory: cacheDir});
+  t.after(() => rZip.close());
+  const z1 = await rZip.render([layer]);
+  const [z2, z3] = await Promise.all([rZip.render([layer]), rZip.render([layer])]);
+  assert.equal("error" in z1 || "error" in z2 || "error" in z3, false);
+  assert.deepEqual([z1.cached, z2.cached, z3.cached], [false, true, true]);
+  assert.deepEqual(pixelAt(z2.data, 16, 8, 8), [70, 210, 90, 255]);
+});
+
+test("validates maxDecodedBytes and evicts decoded textures using LRU order", async t => {
+  const mkImg = () => ({width: 8, height: 8, async toRGBA() { return Buffer.alloc(8 * 8 * 4, 255); }});
+  const dummySources = {getTexture: async () => mkImg()};
+
+  for (const bad of [-1, 1.5, NaN, Infinity, "64"]) {
+    await assert.rejects(
+      createLayerRenderer({sources: dummySources, maxDecodedBytes: /** @type {any} */ (bad)}),
+      RangeError,
+    );
+  }
+
+  // maxDecodedBytes: 0 disables decoded texture caching.
+  const zeroReads = [];
+  const rZero = await createLayerRenderer({
+    sources: {getTexture: async f => { zeroReads.push(f); return mkImg(); }},
+    maxDecodedBytes: 0,
+  });
+  t.after(() => rZero.close());
+  const makeLayer = f => ({path: f, filename: f, region: {left: 0, top: 0, width: 8, height: 8}, x: -4, y: -4, width: 8, height: 8});
+  await rZero.render([makeLayer("__base__/a.png")]);
+  await rZero.render([makeLayer("__base__/a.png")]);
+  assert.deepEqual(zeroReads, ["__base__/a.png", "__base__/a.png"]);
+
+  // Each 8x8 RGBA texture is 256 bytes; budget 512 holds 2 textures and evicts LRU.
+  const lruReads = [];
+  const rLru = await createLayerRenderer({
+    sources: {getTexture: async f => { lruReads.push(f); return mkImg(); }},
+    maxDecodedBytes: 512,
+  });
+  t.after(() => rLru.close());
+  await rLru.render([makeLayer("__base__/a.png")]); // cache: [a]
+  await rLru.render([makeLayer("__base__/b.png")]); // cache: [a, b]
+  await rLru.render([makeLayer("__base__/a.png")]); // hit a -> LRU order: [b, a]
+  await rLru.render([makeLayer("__base__/c.png")]); // evicts b -> cache: [a, c]
+  await rLru.render([makeLayer("__base__/a.png")]); // hit a (would have missed under FIFO)
+  await rLru.render([makeLayer("__base__/b.png")]); // miss b (was evicted)
+  assert.deepEqual(lruReads, ["__base__/a.png", "__base__/b.png", "__base__/c.png", "__base__/b.png"]);
+});

@@ -1,5 +1,5 @@
 import {isDeepStrictEqual} from "node:util";
-import {machineDirections, machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
+import {directMachineTypes, machineDirections, machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
 import {color, layerRole, sheetCell, sheetOf} from "@solarcloud7/clusterio-asset-library/offline";
 import {check} from "../storage/store.js";
 
@@ -104,8 +104,7 @@ function attachments(prototype, row, gap) {
 }
 
 // Some machines define parts directly on the prototype, without a graphics set.
-const directMachines = new Set(["reactor", "lab", "generator", "boiler", "burner-generator",
-  "rocket-silo", "agricultural-tower", "beacon", "thruster"]);
+const directMachines = new Set(directMachineTypes);
 const isMachine = (prototype, type) => prototype.graphics_set !== undefined || directMachines.has(type);
 
 export function machineForType(prototype, type, options) {

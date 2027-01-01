@@ -244,7 +244,7 @@ export class AccountCheckRequest {
 export const plugin = {
   webEntrypoint: "./web", routes: ["/asset-library"],
   name, title: "Clusterio Asset Library",
-  description: "Connect the controller default mod pack to the Factorio Asset Library.",
+  description: "Connect the controller default mod pack to the Clusterio Asset Library.",
   controllerEntrypoint: "controller/index.js", ctlEntrypoint: "ctl.js",
   controllerConfigFields,
   permissions: [{
