@@ -236,6 +236,46 @@ test("entityPicture selects variation arrays, validates options/directions, and 
   }, {variation: 0});
   assert.deepEqual(delegated.gaps, []);
   assert.equal(delegated.layers.length, 1);
+
+  // SpriteVariations {sheet} uses variation_count, never directional sheetFrame.
+  const wallVarSheet = {
+    type: "wall",
+    name: "wall-var-sheet",
+    pictures: {single: {sheet: {filename: "__base__/ws.png", width: 32, height: 32, variation_count: 4, line_length: 4, scale: 0.5}}},
+  };
+  const wallV3 = entityPicture(wallVarSheet, {variation: 3});
+  assert.deepEqual(wallV3.gaps, []);
+  assert.equal(wallV3.layers[0].region.left, 96);
+
+  // solar-panel picture & overlay variation arrays select one variant without stacking.
+  const solarArr = entityPicture({
+    type: "solar-panel",
+    name: "solar-arr",
+    picture: [
+      {filename: "__base__/sp0.png", width: 64, height: 64, scale: 0.5},
+      {filename: "__base__/sp1.png", width: 64, height: 64, scale: 0.5},
+    ],
+    overlay: [
+      {filename: "__base__/ov0.png", width: 64, height: 64, scale: 0.5},
+      {filename: "__base__/ov1.png", width: 64, height: 64, scale: 0.5},
+    ],
+  }, {variation: 1});
+  assert.deepEqual(solarArr.gaps, []);
+  assert.deepEqual(solarArr.layers.map(l => l.filename), ["__base__/sp1.png", "__base__/ov1.png"]);
+
+  // Generic Sprite4Way {sheet} reports cardinal directions and renders all 4 cells.
+  const generic4Way = {
+    type: "simple-entity-with-owner",
+    name: "marker",
+    picture: {sheet: {filename: "__base__/m4.png", width: 32, height: 32, frames: 4, scale: 0.5}},
+  };
+  assert.deepEqual(entityDirections(generic4Way), [0, 4, 8, 12]);
+  assert.deepEqual([0, 4, 8, 12].map(d => entityPicture(generic4Way, {direction: d}).layers[0].region.left), [0, 32, 64, 96]);
+
+  // Null options returns invalid-options instead of throwing.
+  const nullOpt = entityPicture(simple, /** @type {any} */ (null));
+  assert.equal(nullOpt.layers.length, 0);
+  assert.equal(nullOpt.gaps[0].reason, "invalid-options");
 });
 
 test("entityPicture handles apply_projection, radar integration_patch, array base_visualisation, and artillery shift", () => {

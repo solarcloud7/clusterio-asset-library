@@ -235,11 +235,17 @@ export function createCollector({direction = 0, frame = 0, variation = 0, pixels
       });
     }
     if (Object.hasOwn(node, "sheets")) {
+      if (ctx.variationList) {
+        return visit(node.sheets, path + ".sheets", {...ctx, variationList: false});
+      }
       const sf = ctx.sheetFrame ?? ((Math.floor((dir % 16) / 4) + (ctx.sheetOffset ?? 0)) % 4);
       const {sheetOffset, ...childCtx} = ctx;
       return visit(node.sheets, path + ".sheets", {...childCtx, sheetFrame: sf, variationList: false});
     }
     if (Object.hasOwn(node, "sheet")) {
+      if (ctx.variationList) {
+        return visit(node.sheet, path + ".sheet", {...ctx, variationList: false});
+      }
       const sf = ctx.sheetFrame ?? ((Math.floor((dir % 16) / 4) + (ctx.sheetOffset ?? 0)) % 4);
       const {sheetOffset, ...childCtx} = ctx;
       return visit(node.sheet, path + ".sheet", {...childCtx, sheetFrame: sf, variationList: false});

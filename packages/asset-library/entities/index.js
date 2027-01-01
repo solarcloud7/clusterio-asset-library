@@ -164,6 +164,11 @@ export function entityDirections(prototype) {
       const kind = directionKeyKind(prototype.pictures ?? prototype.picture ?? prototype.animation ?? prototype.sprites);
       if (kind === "8-way") return eightWayDirections;
       if (kind === "4-way") return cardinalDirections;
+      const fourWayNode = prototype.picture ?? prototype.sprites;
+      if (record(fourWayNode) && (Object.hasOwn(fourWayNode, "sheet") || Object.hasOwn(fourWayNode, "sheets"))) {
+        const sheetNode = fourWayNode.sheet ?? (Array.isArray(fourWayNode.sheets) ? fourWayNode.sheets[0] : fourWayNode.sheets);
+        if (!record(sheetNode) || !(sheetNode.variation_count > 1)) return cardinalDirections;
+      }
       if (maxDirectionCount(prototype) >= 16) return eightWayDirections;
       return [0];
     }
@@ -202,8 +207,8 @@ function selectEntity(proto, options) {
 
   switch (type) {
     case "solar-panel":
-      c.visit(proto.picture, "picture");
-      if (proto.overlay) c.visit(proto.overlay, "overlay", {order: 1});
+      c.visit(proto.picture, "picture", {variationList: true});
+      if (proto.overlay) c.visit(proto.overlay, "overlay", {order: 1, variationList: true});
       break;
     case "accumulator":
     case "lightning-attractor":
@@ -406,8 +411,18 @@ function selectEntity(proto, options) {
       break;
     }
     case "artillery-turret": {
-      const shift3 = Array.isArray(proto.cannon_base_shift) ? proto.cannon_base_shift : [0, 0, 0];
-      const baseOffset = [shift3[0] ?? 0, (shift3[1] ?? 0) - (shift3[2] ?? 0) * Math.SQRT1_2];
+      const rawShift = proto.cannon_base_shift;
+      let shift3 = [0, 0, 0];
+      if (rawShift !== undefined) {
+        if (Array.isArray(rawShift) && rawShift.length >= 2 && rawShift.slice(0, 3).every(n => Number.isFinite(n))) {
+          shift3 = [rawShift[0], rawShift[1], rawShift[2] ?? 0];
+        } else if (record(rawShift) && Number.isFinite(rawShift.x) && Number.isFinite(rawShift.y) && (rawShift.z === undefined || Number.isFinite(rawShift.z))) {
+          shift3 = [rawShift.x, rawShift.y, rawShift.z ?? 0];
+        } else {
+          c.gap("cannon_base_shift", "invalid-transform");
+        }
+      }
+      const baseOffset = [shift3[0], shift3[1] - shift3[2] * Math.SQRT1_2];
       c.visit(proto.base_picture, "base_picture", {renderLayer: proto.base_picture_render_layer ?? "lower-object", frame: 0});
       if (proto.cannon_barrel_pictures) c.visit(proto.cannon_barrel_pictures, "cannon_barrel_pictures", {frame: 0, order: 1, offset: baseOffset});
       if (proto.cannon_base_pictures) c.visit(proto.cannon_base_pictures, "cannon_base_pictures", {frame: 0, order: 2, offset: baseOffset});
@@ -473,7 +488,10 @@ function selectEntity(proto, options) {
       }
       break;
     default:
-      if (proto.picture) c.visit(proto.picture, "picture", {variationList: true});
+      if (proto.picture) {
+        const isVarSheet = Array.isArray(proto.picture) || Boolean(proto.picture?.sheet?.variation_count > 1);
+        c.visit(proto.picture, "picture", {variationList: isVarSheet});
+      }
       else if (proto.pictures) c.visit(proto.pictures, "pictures", {variationList: true});
       else if (proto.sprites) c.visit(proto.sprites, "sprites");
       else if (proto.animation) c.visit(proto.animation, "animation", {frame: 0});
@@ -498,6 +516,9 @@ function selectEntity(proto, options) {
 export function entityPicture(prototype, options = {}) {
   if (!record(prototype)) {
     return {layers: [], bounds: null, gaps: [{path: "prototype", reason: "missing-prototype"}], excluded: []};
+  }
+  if (!record(options)) {
+    return {layers: [], bounds: null, gaps: [{path: "options", reason: "invalid-options"}], excluded: []};
   }
   if (options.ghost || prototype.type === "entity-ghost") {
     return {layers: [], bounds: null, gaps: [{path: "ghost", reason: "unsupported-ghost"}], excluded: []};
