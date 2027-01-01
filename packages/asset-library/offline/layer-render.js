@@ -2,7 +2,7 @@ import {readFileSync} from "node:fs";
 import {lstat, mkdir, readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {PNG} from "pngjs";
-import {fromPNG, textureSize} from "../images/image.js";
+import {textureSize} from "../images/image.js";
 import {color} from "../images/layers.js";
 import {digest} from "../reader/catalog.js";
 import {publish, verifyRenderedImage} from "./cache.js";
@@ -11,7 +11,7 @@ import {openSources} from "./sources.js";
 const CACHE_FORMAT = "layer-png-v1";
 const MAX_CACHE_PNG_BYTES = 32 * 1024 ** 2;
 const MAX_CANVAS_SIDE = 4096;
-const MAX_DECODED_BYTES = 64 * 1024 * 1024;
+const MAX_DECODED_BYTES = 256 * 1024 * 1024;
 const SUPPORTED_BLENDS = new Set(["normal", "additive"]);
 const PACKAGE_VERSION = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")).version;
 
@@ -48,6 +48,19 @@ function parseTint(value) {
 }
 
 const isByteBuffer = v => v instanceof Uint8Array || v instanceof Uint8ClampedArray;
+
+// Sharp and pngjs agree on plain 8-bit PNGs without embedded ICC profiles or tRNS chunks.
+// Fall back to pngjs for 16-bit, sub-8-bit, iCCP, or tRNS inputs so `{roots}` stays byte-for-byte
+// identical to `{sources: await AssetLibrary.openSources(roots)}`.
+function sharpMatchesPngjs(bytes) {
+  if (bytes[24] !== 8) return false;
+  for (let at = 8; at + 8 <= bytes.length; at += 12 + bytes.readUInt32BE(at)) {
+    const type = bytes.toString("latin1", at + 4, at + 8);
+    if (type === "iCCP" || type === "tRNS") return false;
+    if (type === "IDAT") return true;
+  }
+  return false;
+}
 
 /**
  * Straight-alpha or additive RGBA compositing of a rectangular source onto a destination buffer.
@@ -160,13 +173,19 @@ export async function createLayerRenderer(options) {
   if (!options || typeof options !== "object" || Array.isArray(options)) {
     throw new TypeError("createLayerRenderer requires an options object");
   }
-  const {roots, sources, cacheDirectory, getSourceDigest, cacheVersion = null} = /** @type {any} */ (options);
+  const {
+    roots, sources, cacheDirectory, getSourceDigest, cacheVersion = null,
+    maxDecodedBytes = MAX_DECODED_BYTES,
+  } = /** @type {any} */ (options);
   if (Boolean(roots) === Boolean(sources)) throw new TypeError("Specify either roots or sources");
   if (roots && (typeof roots !== "object" || Array.isArray(roots))) throw new TypeError("Invalid roots");
   if (sources && typeof sources.getTexture !== "function") throw new TypeError("Invalid sources");
   if (roots && getSourceDigest !== undefined) throw new TypeError("getSourceDigest cannot be combined with roots");
   if (cacheDirectory && !roots && typeof getSourceDigest !== "function") {
     throw new TypeError("cacheDirectory requires roots or getSourceDigest");
+  }
+  if (!Number.isSafeInteger(maxDecodedBytes) || maxDecodedBytes < 0) {
+    throw new RangeError("maxDecodedBytes must be a non-negative safe integer");
   }
 
   const sharp = await loadSharp();
@@ -183,42 +202,75 @@ export async function createLayerRenderer(options) {
   }
 
   const textureCache = new Map();
+  const pendingTextures = new Map();
   let textureCacheBytes = 0;
   const stats = {hits: 0, misses: 0, rendered: 0};
   let closed = false;
 
   async function loadTexture(filename, expectedDigest) {
     const cacheKey = expectedDigest ? `${filename}\0${expectedDigest}` : filename;
-    if (textureCache.has(cacheKey)) return textureCache.get(cacheKey);
-    let tex = null;
-    if (rawSources) {
-      const bytes = await rawSources.readTexture(filename);
-      if (bytes !== undefined) {
-        if (expectedDigest && digest(bytes) !== expectedDigest) {
-          throw new Error(`Source changed during render: ${filename}`);
+    if (textureCache.has(cacheKey)) {
+      const cached = textureCache.get(cacheKey);
+      textureCache.delete(cacheKey);
+      textureCache.set(cacheKey, cached);
+      return cached;
+    }
+    if (pendingTextures.has(cacheKey)) return pendingTextures.get(cacheKey);
+    const loading = (async () => {
+      let tex = null;
+      if (rawSources) {
+        const bytes = await rawSources.readTexture(filename);
+        if (bytes !== undefined) {
+          if (expectedDigest && digest(bytes) !== expectedDigest) {
+            throw new Error(`Source changed during render: ${filename}`);
+          }
+          const {width, height} = textureSize(bytes);
+          let data;
+          if (sharpMatchesPngjs(bytes)) {
+            const decoded = await sharp(bytes, {limitInputPixels: false})
+              .ensureAlpha().raw().toBuffer({resolveWithObject: true});
+            if (decoded.info.width !== width || decoded.info.height !== height || decoded.data.length !== width * height * 4) {
+              throw new Error(`Decoded texture dimensions mismatch: ${filename}`);
+            }
+            data = decoded.data;
+          } else {
+            const decoded = PNG.sync.read(bytes);
+            if (decoded.width !== width || decoded.height !== height || decoded.data.length !== width * height * 4) {
+              throw new Error(`Decoded texture dimensions mismatch: ${filename}`);
+            }
+            data = decoded.data;
+          }
+          tex = {width, height, data};
         }
-        const img = fromPNG(bytes);
-        tex = {width: img.width, height: img.height, data: await img.toRGBA()};
+      } else {
+        const img = await sources.getTexture(filename);
+        if (img !== undefined) {
+          const data = Buffer.from(await img.toRGBA());
+          verifyRenderedImage({width: img.width, height: img.height, data}, {width: img.width, height: img.height});
+          tex = {width: img.width, height: img.height, data};
+        }
       }
-    } else {
-      const img = await sources.getTexture(filename);
-      if (img !== undefined) {
-        const data = Buffer.from(await img.toRGBA());
-        verifyRenderedImage({width: img.width, height: img.height, data}, {width: img.width, height: img.height});
-        tex = {width: img.width, height: img.height, data};
+      if (!tex) return null;
+      if (!closed && maxDecodedBytes > 0 && tex.data.byteLength <= maxDecodedBytes) {
+        const prev = textureCache.get(cacheKey);
+        if (prev) {
+          textureCacheBytes -= prev.data.byteLength;
+          textureCache.delete(cacheKey);
+        }
+        while (textureCacheBytes + tex.data.byteLength > maxDecodedBytes && textureCache.size) {
+          const oldestKey = textureCache.keys().next().value;
+          textureCacheBytes -= textureCache.get(oldestKey).data.byteLength;
+          textureCache.delete(oldestKey);
+        }
+        textureCache.set(cacheKey, tex);
+        textureCacheBytes += tex.data.byteLength;
       }
-    }
-    if (!tex) return null;
-    if (tex.data.byteLength <= MAX_DECODED_BYTES) {
-      while (textureCacheBytes + tex.data.byteLength > MAX_DECODED_BYTES && textureCache.size) {
-        const oldestKey = textureCache.keys().next().value;
-        textureCacheBytes -= textureCache.get(oldestKey).data.byteLength;
-        textureCache.delete(oldestKey);
-      }
-      textureCache.set(cacheKey, tex);
-      textureCacheBytes += tex.data.byteLength;
-    }
-    return tex;
+      return tex;
+    })().finally(() => {
+      if (pendingTextures.get(cacheKey) === loading) pendingTextures.delete(cacheKey);
+    });
+    pendingTextures.set(cacheKey, loading);
+    return loading;
   }
 
   async function render(layers, {sourcePixelsPerTile = 64, pixelsPerTile = 64, allowEmpty = false} = {}) {
@@ -268,7 +320,10 @@ export async function createLayerRenderer(options) {
     let sourceDigests = null;
     if (recipesDir && objectsDir) {
       const resolveDigest = rawSources ? f => rawSources.digestTexture(f) : getSourceDigest;
-      sourceDigests = await Promise.all(resolved.map(l => resolveDigest(l.filename)));
+      const uniqueFiles = [...new Set(resolved.map(l => l.filename))];
+      const uniqueDigests = await Promise.all(uniqueFiles.map(f => resolveDigest(f)));
+      const digestByFile = new Map(uniqueFiles.map((f, i) => [f, uniqueDigests[i]]));
+      sourceDigests = resolved.map(l => digestByFile.get(l.filename));
       if (sourceDigests.every(d => typeof d === "string" && d.length > 0)) {
         cacheKey = digest(JSON.stringify({
           format: CACHE_FORMAT,
@@ -339,6 +394,7 @@ export async function createLayerRenderer(options) {
 
   async function close() {
     closed = true;
+    pendingTextures.clear();
     textureCache.clear();
     textureCacheBytes = 0;
     await rawSources?.close();

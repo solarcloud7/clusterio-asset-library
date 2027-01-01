@@ -42,21 +42,41 @@ async function archive(path, mod) {
       });
       zip.readEntry();
     });
+    const digests = new Map();
+    async function read(key) {
+      const entry = entries.get(key);
+      if (!entry) return undefined;
+      if (entry.uncompressedSize > maxBytes) throw new Error("Texture too large");
+      const stream = await promisify(zip.openReadStream.bind(zip))(entry);
+      const chunks = [];
+      let size = 0;
+      for await (const part of stream) {
+        size += part.length;
+        if (size > maxBytes) throw new Error("Texture too large");
+        chunks.push(part);
+      }
+      return Buffer.concat(chunks);
+    }
     return {
-      close: () => zip.close(),
-      async read(key) {
-        const entry = entries.get(key);
-        if (!entry) return undefined;
-        if (entry.uncompressedSize > maxBytes) throw new Error("Texture too large");
-        const stream = await promisify(zip.openReadStream.bind(zip))(entry);
-        const chunks = [];
-        let size = 0;
-        for await (const part of stream) {
-          size += part.length;
-          if (size > maxBytes) throw new Error("Texture too large");
-          chunks.push(part);
+      close() {
+        digests.clear();
+        zip.close();
+      },
+      read,
+      digest(key) {
+        if (!entries.has(key)) return Promise.resolve(undefined);
+        let pending = digests.get(key);
+        if (!pending) {
+          pending = read(key).then(
+            bytes => bytes ? createHash("sha256").update(bytes).digest("hex") : undefined,
+            error => {
+              digests.delete(key);
+              throw error;
+            },
+          );
+          digests.set(key, pending);
         }
-        return Buffer.concat(chunks);
+        return pending;
       },
     };
   } catch (error) {
@@ -69,6 +89,47 @@ async function archive(path, mod) {
 export function openSources(roots) {
   const allowed = new Map(Object.entries(roots));
   const archives = new Map();
+  const resolvedRoots = new Map();
+  const looseDigests = new Map();
+
+  function resolveRoot(mod, root) {
+    let pending = resolvedRoots.get(mod);
+    if (!pending) {
+      pending = realpath(root).catch(error => {
+        resolvedRoots.delete(mod);
+        throw error;
+      });
+      resolvedRoots.set(mod, pending);
+    }
+    return pending;
+  }
+
+  async function resolveLooseFile(mod, root, key) {
+    const base = await resolveRoot(mod, root);
+    try {
+      const path = await realpath(resolve(base, key));
+      const rel = relative(base, path);
+      if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) throw new Error("Escaped mod root");
+      const info = await stat(path, {bigint: true});
+      if (!info.isFile() || info.size > BigInt(maxBytes)) throw new Error("Invalid texture file");
+      return {path, info};
+    } catch (error) {
+      if (error.code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
+  async function readLooseBytes(ref, path) {
+    try {
+      return await readFile(path);
+    } catch (error) {
+      if (error.code === "ENOENT") {
+        looseDigests.delete(ref);
+        return undefined;
+      }
+      throw error;
+    }
+  }
 
   async function readTexture(ref) {
     const [mod, key] = texturePath(ref);
@@ -78,31 +139,54 @@ export function openSources(roots) {
       if (!archives.has(mod)) archives.set(mod, archive(root, mod));
       return (await archives.get(mod)).read(key);
     }
-    const base = await realpath(root);
-    try {
-      const path = await realpath(resolve(base, key));
-      const rel = relative(base, path);
-      if (isAbsolute(rel) || rel === ".." || rel.startsWith(".." + sep)) throw new Error("Escaped mod root");
-      const info = await stat(path);
-      if (!info.isFile() || info.size > maxBytes) throw new Error("Invalid texture file");
-      return await readFile(path);
-    } catch (error) {
-      if (error.code === "ENOENT") return undefined;
-      throw error;
+    const resolved = await resolveLooseFile(mod, root, key);
+    if (!resolved) {
+      looseDigests.delete(ref);
+      return undefined;
     }
+    return await readLooseBytes(ref, resolved.path);
+  }
+
+  async function digestTexture(ref) {
+    const [mod, key] = texturePath(ref);
+    const root = allowed.get(mod);
+    if (!root) return undefined;
+    if (root.endsWith(".zip")) {
+      if (!archives.has(mod)) archives.set(mod, archive(root, mod));
+      return (await archives.get(mod)).digest(key);
+    }
+    const resolved = await resolveLooseFile(mod, root, key);
+    if (!resolved) {
+      looseDigests.delete(ref);
+      return undefined;
+    }
+    const {path, info} = resolved;
+    const cached = looseDigests.get(ref);
+    if (cached && cached.path === path && cached.dev === info.dev && cached.ino === info.ino
+      && cached.size === info.size && cached.mtimeNs === info.mtimeNs && cached.ctimeNs === info.ctimeNs) {
+      return cached.digest;
+    }
+    const bytes = await readLooseBytes(ref, path);
+    if (bytes === undefined) return undefined;
+    if (bytes.length > maxBytes) throw new Error("Invalid texture file");
+    const digest = createHash("sha256").update(bytes).digest("hex");
+    looseDigests.set(ref, {
+      path, dev: info.dev, ino: info.ino, size: info.size,
+      mtimeNs: info.mtimeNs, ctimeNs: info.ctimeNs, digest,
+    });
+    return digest;
   }
 
   return {
     readTexture,
-    async digestTexture(ref) {
-      const bytes = await readTexture(ref);
-      return bytes ? createHash("sha256").update(bytes).digest("hex") : undefined;
-    },
+    digestTexture,
     async close() {
       for (const entry of await Promise.allSettled(archives.values())) {
         if (entry.status === "fulfilled") entry.value.close();
       }
       archives.clear();
+      resolvedRoots.clear();
+      looseDigests.clear();
     },
   };
 }

@@ -1,5 +1,5 @@
 // The pipe connections of an entity: where they are, and which pipe ends and covers they show.
-// Factorio documents the fields but not all of their effects. The README lists which rules aren't certain.
+// Factorio documents the fields but not all of their effects. docs/selectors.md lists which rules aren't certain.
 import {pipeTypes} from "../pipes/index.js";
 import {turned} from "./fourway.js";
 import {hasArt} from "./leftovers.js";

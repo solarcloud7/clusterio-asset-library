@@ -45,7 +45,7 @@ export interface MapPart {
 /**
  * Sorts the parts of a map from back to front: `parts.sort(drawingOrder)`. It compares the render layer, the y of the
  * entity plus `depth`, its x, and the secondary order. Equal parts keep their order. It is for ordinary artwork.
- * The README says which of these steps are certain.
+ * docs/selectors.md says which of these steps are certain.
  */
 export function drawingOrder(a: MapPart, b: MapPart): number;
 
@@ -177,6 +177,10 @@ export interface MachinePicture {
   /** Only with the option `connections`. */
   connections?: MachineConnection[];
 }
+
+/** Machine prototype types that define body artwork directly on the prototype without `graphics_set`. */
+export const directMachineTypes: readonly ["reactor", "lab", "generator", "boiler", "burner-generator",
+  "rocket-silo", "agricultural-tower", "beacon", "thruster"];
 
 /** The space that these layers take. Use it after leaving out some of them. */
 export declare function pictureBounds(layers: readonly Pick<MachineLayer, "x" | "y" | "width" | "height">[]): MachinePicture["bounds"];

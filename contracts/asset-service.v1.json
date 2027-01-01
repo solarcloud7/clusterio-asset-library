@@ -1,6 +1,6 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "Factorio Asset Library v1",
+  "title": "Clusterio Asset Library Service API v1",
   "definitions": {
     "digest": {"type": "string", "pattern": "^[a-f0-9]{64}$"},
     "version": {"type": "string", "pattern": "^[0-9]+\\.[0-9]+\\.[0-9]+$"},

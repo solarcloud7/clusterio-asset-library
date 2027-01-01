@@ -1,3 +1,4 @@
+// Legacy offline pack exporter CLI (`pnpm export-pack`). Retained for file-catalog compatibility.
 import {readFile} from "node:fs/promises";
 import {dirname, resolve} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";

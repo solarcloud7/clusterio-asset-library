@@ -1,6 +1,12 @@
 import {still} from "./frames.js";
 import {turned} from "./fourway.js";
 
+/** Machine prototype types that define body artwork directly on the prototype without `graphics_set`. */
+export const directMachineTypes = Object.freeze([
+  "reactor", "lab", "generator", "boiler", "burner-generator",
+  "rocket-silo", "agricultural-tower", "beacon", "thruster",
+]);
+
 function directionalPictures({prototype, side, sides, record, visit, gap, exclude}) {
   const {pictures} = prototype;
   if (!record(pictures)) return gap("pictures", "missing-graphics");

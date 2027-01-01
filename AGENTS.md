@@ -7,7 +7,7 @@ Read the [architecture overview](docs/architecture.md) before architectural work
 - **Canonical naming:** Always use **`Clusterio Asset Library`** as the project name and top-level title (never `# Factorio Asset Library`). Always describe `@solarcloud7/factorio-asset-service` as *the standalone Factorio asset service*.
 - **Timeless documentation only:** Never put live status reports, pinned version numbers, PR lists, or temporary pause banners in `AGENTS.md` or `docs/` — live status belongs strictly in GitHub PRs, Issues, and Releases.
 - **One doc per topic & truthful prose:** Keep zero duplicate `.md` basenames under `docs/` (excluding `README.md`), update existing docs in place instead of spawning new chapters, and verify every claim against actual code in `packages/` and `ci/`.
-- **Zero legacy holdovers:** Maintain **ZERO `factograph`** references, zero `FG` Mermaid node IDs, zero `graphics-*` prose holdovers, and zero broken relative markdown links.
+- **Zero legacy holdovers:** Maintain zero `FG` Mermaid node IDs, zero `graphics-*` prose holdovers, and zero broken relative markdown links.
 - **Verification & cache safety:** Never write unverified renders to persistent caches, never rely on `d0`-only proofs (satisfy multi-direction prototype coverage), and never add bespoke Docker PNG or single-query capture scripts.
 
 ## Service Boundary and Consumer Agnosticism

@@ -63,7 +63,7 @@ async function run([action, a, b, c, d], env) {
           port: Number(a ?? 9467), controllerToken: env.FACTORIO_ASSET_CONTROLLER_TOKEN,
           controllerSelection: env.FACTORIO_ASSET_SELECTION,
           applications: JSON.parse(env.FACTORIO_ASSET_APPLICATIONS ?? "{}")});
-        console.log("Factorio Asset Library listening at " + server.url);
+        console.log("Factorio asset service listening at " + server.url);
         await new Promise(done => {
           for (const signal of ["SIGINT", "SIGTERM"]) process.once(signal, done);
           process.once("disconnect", done);
