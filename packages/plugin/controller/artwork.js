@@ -45,6 +45,7 @@ export function attachArtwork(controller, failures, current, items, setup, unlis
     // One damaged picture must not count as repaired because another one works.
     const operation = JSON.stringify([action, id, file?.sha256, pair && pairKey(pair), wanted]);
     const answered = () => failures.worked(area, operation);
+    const since = failures.generation();
     try {
       let result;
       if (action === "next") {
@@ -84,7 +85,7 @@ export function attachArtwork(controller, failures, current, items, setup, unlis
       if (error.exportFailed) return {error: error.message};
       // The client package refuses such a picture before it asks the library.
       if (error?.code === "INVALID_ARGUMENT") return {error: "This picture is too large or too damaged to be shown."};
-      failures.failed(area, error, operation);
+      failures.failed(area, error, operation, since);
       if (action === "items" || action === "sources") unlisted();
       if (error.status === 401 || error.status === 403) return {error: "Service denied access to retained artwork."};
       if (isTimeout(error)) return {error: "The Asset Library timed out. Try again shortly."};

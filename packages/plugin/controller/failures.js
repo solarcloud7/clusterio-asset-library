@@ -73,6 +73,7 @@ export function explain(error) {
 // several operations, such as one for each file. One that works says nothing about the others.
 export function failureLog(logger) {
   const told = new Map();
+  let answeredCount = 0;
 
   function tell(area, text, {key = text, outage = false, unexpected, operation = area} = {}) {
     if (!areas.includes(area)) throw new Error("Unknown area " + area);
@@ -96,17 +97,23 @@ export function failureLog(logger) {
 
   function answered() {
     const back = end(({outage}) => outage);
-    if (back) logger.info("The Asset Library can be reached again.");
+    if (back) {
+      answeredCount++;
+      logger.info("The Asset Library can be reached again.");
+    }
     return back;
   }
 
   return {
     tell,
-    failed(area, error, operation = area) {
+    generation: () => answeredCount,
+    failed(area, error, operation = area, since = undefined) {
       // Why the connection was replaced is logged there. This says nothing about the library.
       if (isEnded(error)) return;
       const {reason, status, local, code} = error ?? {}, key = describeError(error), outage = isOutage(error) && !status;
       if (status || local) answered();
+      // Ignore an outage from a request started before a newer request already got a live answer.
+      if (outage && since !== undefined && since < answeredCount) return;
       if (outage && [...told.values()].some(failure => failure.outage && !failure.again)) return;
       const expected = reason || status || errorCodes.includes(code);
       tell(area, "Asset Library " + area + " failed. " + key, {key, outage, operation, unexpected: expected ? undefined : error});

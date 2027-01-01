@@ -31,12 +31,12 @@ async function run(code, scope = {}, modules = {}) {
   return exported;
 }
 
-const covered = {"consumers/atlas.md": 3, "consumers/integrating.md": 6, "consumers/service.md": 6, "consumers/blueprints.md": 2, "chat-relay.md": 1};
+const covered = {"consumers/atlas.md": 3, "consumers/integrating.md": 6, "consumers/service-client.md": 6, "consumers/blueprints.md": 2, "consumers/chat-relay.md": 1};
 
 test("no page of the consumer guide has an example without a test", async () => {
   const pages = (await readdir(new URL("consumers/", docs), {recursive: true}))
     .filter(page => page.endsWith(".md")).map(page => "consumers/" + page.replaceAll("\\", "/"));
-  for (const page of [...pages, "chat-relay.md"]) assert.equal((await examples(page)).length, covered[page] ?? 0, page);
+  for (const page of pages) assert.equal((await examples(page)).length, covered[page] ?? 0, page);
 });
 
 test("the guide lists every error code and every state of a pack", async () => {
@@ -99,7 +99,7 @@ test("the examples that read a catalog and original textures run", async t => {
 });
 
 test("the Chat Relay example reviews one snapshot", async () => {
-  const [example] = await examples("chat-relay.md");
+  const [example] = await examples("consumers/chat-relay.md");
   const {review} = await run(example);
   const kit = createTestLibrary({icons: [{type: "item", name: "iron-plate"}, {type: "quality", name: "legendary"}]});
   const {identity, rows} = await review((await AssetLibrary.connect(kit.context)).principal());
@@ -161,7 +161,7 @@ test("the examples for a direct connection run against a real service", async t 
   assert.ok(Buffer.isBuffer(await readIcon({url, token}, plate)));
 
   // The examples of this page belong together. The last lines show what they found.
-  const code = (await examples("consumers/service.md")).join("\n") + `
+  const code = (await examples("consumers/service-client.md")).join("\n") + `
     unsubscribe();
     stop();
     await client.close();
