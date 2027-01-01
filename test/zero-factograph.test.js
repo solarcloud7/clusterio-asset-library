@@ -33,11 +33,15 @@ test("repository contains zero retired factograph references outside AGENTS.md b
   const offenders = [];
   for (const rel of tracked) {
     if (rel === "test/zero-factograph.test.js") continue;
+    if (rel.toLowerCase().includes("factograph")) {
+      offenders.push(`${rel}: path contains retired name`);
+    }
     let text;
     try {
       text = readFileSync(join(REPO_ROOT, rel), "utf8");
-    } catch {
-      continue;
+    } catch (err) {
+      if (err?.code === "ENOENT") continue;
+      throw err;
     }
     const lines = text.split(/\r?\n/);
     for (let i = 0; i < lines.length; i++) {

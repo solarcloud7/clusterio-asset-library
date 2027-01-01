@@ -8,7 +8,7 @@ The [terrain artwork guide](atlas/terrain.md) covers verified regions and the pr
 
 ## One texture reader, two kinds of output
 
-This diagram describes the **offline sprite build in the linked adapter revision**. Its local crops and frame choices explain that implementation. For supported families, use the shared selectors below. Keep the existing path until the replacement passes the same visual checks.
+This diagram describes an **example offline sprite build**. Its local crops and frame choices explain that implementation. For supported families, use the shared selectors below. Keep the existing path until the replacement passes the same visual checks.
 
 ```mermaid
 flowchart TD
