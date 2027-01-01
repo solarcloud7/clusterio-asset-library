@@ -68,6 +68,15 @@ const specializedTypes = new Set([
   "splitter",
   "pipe",
   "infinity-pipe",
+  "heat-pipe",
+  "land-mine",
+]);
+
+export const heatPipePictures = Object.freeze([
+  "single", "straight_vertical", "straight_horizontal",
+  "corner_right_up", "corner_left_up", "corner_right_down", "corner_left_down",
+  "t_up", "t_down", "t_right", "t_left", "cross",
+  "ending_up", "ending_down", "ending_right", "ending_left",
 ]);
 
 const commonIndirectExclusions = [
@@ -79,6 +88,7 @@ const commonIndirectExclusions = [
   ["placeable_position_visualization", "interface"],
   ["visualization", "interface"],
   ["disabled_visualization", "interface"],
+  ["underground_sprite", "interface"],
   ["circuit_connector", "connections"],
   ["circuit_connector_flipped", "connections"],
   ["fluid_box", "connections"],
@@ -158,6 +168,8 @@ export function entityDirections(prototype) {
     case "wall":
     case "pipe":
     case "infinity-pipe":
+    case "heat-pipe":
+    case "land-mine":
       return [0];
     case "arithmetic-combinator":
     case "decider-combinator":
@@ -212,6 +224,10 @@ const entityOptionRules = {
   frame: [natural, "invalid-frame"],
   ghost: [flag, "invalid-flag"],
   pipePicture: [value => typeof value === "string" && pipePictures.includes(/** @type {any} */ (value)), "invalid-state"],
+  heatPipePicture: [value => typeof value === "string" && heatPipePictures.includes(/** @type {any} */ (value)), "invalid-state"],
+  beltType: [value => value === "input" || value === "output", "invalid-state"],
+  sideLoading: [flag, "invalid-flag"],
+  safe: [flag, "invalid-flag"],
   connections: [value => value !== null && typeof value === "object" && !Array.isArray(value), "invalid-connections"],
 };
 
@@ -269,19 +285,37 @@ function selectEntity(proto, options) {
       if (proto.overlay) c.visit(proto.overlay, "overlay", {order: 1, variationList: true});
       break;
     case "accumulator":
-    case "lightning-attractor":
+    case "lightning-attractor": {
+      const hasChargePic = record(proto.chargable_graphics) && proto.chargable_graphics.picture !== undefined;
       if (record(proto.chargable_graphics)) {
-        c.visit(proto.chargable_graphics.picture, "chargable_graphics.picture");
+        if (hasChargePic) c.visit(proto.chargable_graphics.picture, "chargable_graphics.picture");
         for (const [k, reason] of [["charge_animation", "activity"], ["discharge_animation", "activity"], ["charge_light", "light-source"], ["discharge_light", "light-source"]]) {
           if (Object.hasOwn(proto.chargable_graphics, k) && hasArt(proto.chargable_graphics[k])) {
             c.exclude("chargable_graphics." + k, reason);
           }
         }
-      } else {
+      } else if (type === "accumulator" || !proto.stateless_visualisation) {
         c.gap("chargable_graphics", "missing-graphics");
       }
-      excludeIfArt(proto, c, [["stateless_visualisation", "activity"]]);
+      if (!hasChargePic && type === "lightning-attractor" && proto.stateless_visualisation) {
+        const sv = proto.stateless_visualisation;
+        const entries = Array.isArray(sv) ? sv : [sv];
+        for (let i = 0; i < entries.length; i++) {
+          const entry = entries[i];
+          const path = Array.isArray(sv) ? `stateless_visualisation[${i}]` : "stateless_visualisation";
+          if (!record(entry)) continue;
+          if ((entry.period ?? 0) === 0 && entry.animation) {
+            const isVarSheet = Array.isArray(entry.animation) || Boolean(entry.animation?.sheet?.variation_count > 1);
+            c.visit(entry.animation, path + ".animation", {frame: 0, variationList: isVarSheet});
+          } else if (hasArt(entry)) {
+            c.exclude(path, "activity");
+          }
+        }
+      } else {
+        excludeIfArt(proto, c, [["stateless_visualisation", "activity"]]);
+      }
       break;
+    }
     case "lamp":
       c.visit(proto.picture_off, "picture_off");
       excludeIfArt(proto, c, [["picture_on", "activity"], ["light", "light-source"], ["light_when_colored", "light-source"]]);
@@ -520,16 +554,24 @@ function selectEntity(proto, options) {
       visitBeltAnimationSet(c, proto.belt_animation_set, direction, "belt_animation_set");
       excludeIfArt(proto, c, [["connector_frame_sprites", "connections"]]);
       break;
-    case "underground-belt":
+    case "underground-belt": {
       if (proto.belt_animation_set) {
         visitBeltAnimationSet(c, proto.belt_animation_set, direction, "belt_animation_set", {renderLayer: "transport-belt"});
+      } else {
+        c.gap("belt_animation_set", "missing-graphics");
       }
+      const beltType = options.beltType ?? "input";
+      const sideLoading = options.sideLoading === true;
+      const structKey = beltType === "output"
+        ? (sideLoading ? "direction_out_side_loading" : "direction_out")
+        : (sideLoading ? "direction_in_side_loading" : "direction_in");
       if (record(proto.structure)) {
         if (proto.structure.back_patch) c.visit(proto.structure.back_patch, "structure.back_patch", {renderLayer: "lower-object", order: 0});
-        if (proto.structure.direction_in) c.visit(proto.structure.direction_in, "structure.direction_in", {renderLayer: "object", order: 1});
-        else c.gap("structure.direction_in", "missing-graphics");
+        if (proto.structure[structKey]) c.visit(proto.structure[structKey], `structure.${structKey}`, {renderLayer: "object", order: 1});
+        else c.gap(`structure.${structKey}`, "missing-graphics");
         if (proto.structure.front_patch) c.visit(proto.structure.front_patch, "structure.front_patch", {renderLayer: "object", order: 2});
-        for (const k of ["direction_out", "direction_in_side_loading", "direction_out_side_loading", "frozen_patch_in", "frozen_patch_out"]) {
+        for (const k of ["direction_in", "direction_out", "direction_in_side_loading", "direction_out_side_loading", "frozen_patch_in", "frozen_patch_out"]) {
+          if (k === structKey) continue;
           if (Object.hasOwn(proto.structure, k) && hasArt(proto.structure[k])) {
             c.exclude(`structure.${k}`, k.includes("frozen") ? "frozen" : "state");
           }
@@ -537,8 +579,12 @@ function selectEntity(proto, options) {
       } else {
         c.gap("structure", "missing-graphics");
       }
-      excludeIfArt(proto, c, [["underground_sprite", "interface"]]);
+      excludeIfArt(proto, c, [
+        ["underground_sprite", "interface"],
+        ["underground_remove_belts_sprite", "interface"],
+      ]);
       break;
+    }
     case "splitter": {
       const laneOffsets = direction === 0 || direction === 8
         ? [[-0.5, 0], [0.5, 0]]
@@ -588,6 +634,29 @@ function selectEntity(proto, options) {
         break;
       }
       c.visit(proto.pictures[picKey], `pictures.${picKey}`);
+      break;
+    }
+    case "heat-pipe": {
+      const key = options.heatPipePicture ?? "single";
+      if (!record(proto.connection_sprites)) {
+        c.gap("connection_sprites", "missing-graphics");
+      } else {
+        for (const k of Object.keys(proto.connection_sprites)) {
+          if (k !== key && hasArt(proto.connection_sprites[k])) c.exclude(`connection_sprites.${k}`, "connections");
+        }
+        if (!proto.connection_sprites[key]) c.gap(`connection_sprites.${key}`, "missing-graphics");
+        else c.visit(proto.connection_sprites[key], `connection_sprites.${key}`, {variationList: true});
+      }
+      excludeIfArt(proto, c, [["heat_glow_sprites", "activity"]]);
+      break;
+    }
+    case "land-mine": {
+      const activeKey = options.safe ? "picture_safe" : "picture_set";
+      if (proto[activeKey]) c.visit(proto[activeKey], activeKey);
+      else c.gap(activeKey, "missing-graphics");
+      excludeIfArt(proto, c, ["picture_safe", "picture_set", "picture_set_enemy"]
+        .filter(k => k !== activeKey)
+        .map(k => [k, "state"]));
       break;
     }
     case "cargo-landing-pad":
@@ -658,12 +727,24 @@ export function entityPicture(prototype, options = {}) {
     return {layers: [], bounds: null, gaps: [{path: "ghost", reason: "unsupported-ghost"}], excluded: []};
   }
   if (shouldDelegateToMachines(prototype, options)) {
-    const {variation, pipePicture, ...machineOptions} = options;
+    const {variation, pipePicture, heatPipePicture, beltType, sideLoading, safe, ...machineOptions} = options;
     if (variation !== undefined && !natural(variation)) {
       return {layers: [], bounds: null, gaps: [{path: "variation", reason: "invalid-frame"}], excluded: []};
     }
     if (pipePicture !== undefined && (typeof pipePicture !== "string" || !pipePictures.includes(/** @type {any} */ (pipePicture)))) {
       return {layers: [], bounds: null, gaps: [{path: "pipePicture", reason: "invalid-state"}], excluded: []};
+    }
+    if (heatPipePicture !== undefined && (typeof heatPipePicture !== "string" || !heatPipePictures.includes(/** @type {any} */ (heatPipePicture)))) {
+      return {layers: [], bounds: null, gaps: [{path: "heatPipePicture", reason: "invalid-state"}], excluded: []};
+    }
+    if (beltType !== undefined && beltType !== "input" && beltType !== "output") {
+      return {layers: [], bounds: null, gaps: [{path: "beltType", reason: "invalid-state"}], excluded: []};
+    }
+    if (sideLoading !== undefined && !flag(sideLoading)) {
+      return {layers: [], bounds: null, gaps: [{path: "sideLoading", reason: "invalid-flag"}], excluded: []};
+    }
+    if (safe !== undefined && !flag(safe)) {
+      return {layers: [], bounds: null, gaps: [{path: "safe", reason: "invalid-flag"}], excluded: []};
     }
     return machinePicture(prototype, machineOptions);
   }
