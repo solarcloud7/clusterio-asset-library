@@ -281,6 +281,14 @@ function singleFrame(strip) {
   return Array.isArray(strip) && strip.length === 1 && strip[0] != null;
 }
 
+function deckSplit(type, d, side) {
+  return type === straight ? d === 0 : side === 1 && (d === 0 || d === 2);
+}
+
+function deckFront(type, d, side, i) {
+  return type === curveB && (side === 1 ? d === 2 && i === 1 : (d === 8 && i === 0) || (d === 10 && i === 1));
+}
+
 export function selectDeck(state, type, d, connected, has, options = undefined) {
   const parts = fenceSections(type, d, connected, has, options);
   if (!parts || !Array.isArray(state?.layers) || state.layers.length !== 4) return;
@@ -288,7 +296,7 @@ export function selectDeck(state, type, d, connected, has, options = undefined) 
   const a = type === curveA, b = type === curveB;
   const normal = [], near = [];
   for (const side of (a || b) && (d === 4 || d === 14) ? [1, 0] : [0, 1]) {
-    const split = type === straight ? d === 0 : side === 1 && (d === 0 || d === 2);
+    const split = deckSplit(type, d, side);
     const reverse = b && side === 1 && d === 0;
     const separate = reverse || a && d === 4 && parts[side].every(part => part === "body");
     const delayed = [];
@@ -296,7 +304,7 @@ export function selectDeck(state, type, d, connected, has, options = undefined) 
       const pair = state.sides?.[side]?.[i]?.[part];
       if (!Array.isArray(pair) || pair.length !== 2 || !singleFrame(pair[0]) || !singleFrame(pair[1])) return;
       const [[lower], [upper]] = pair;
-      const front = b && (side === 1 ? d === 2 && i === 1 : (d === 8 && i === 0) || (d === 10 && i === 1));
+      const front = deckFront(type, d, side, i);
       if (reverse && i === 1) normal.splice(normal.length - 1, 0, lower);
       else (front ? near : normal).push(lower);
       (split || front ? near : separate ? delayed : normal).push(upper);
@@ -397,14 +405,20 @@ export function deckLayers(type, direction, prototype, options = {}) {
   const order = prototype.pictures.render_layers;
   const deckRenderLayers = [order.stone_path_lower, order.stone_path, order.screw, order.metal];
   for (let i = 0; i < 4; i++) deck.layers[i][0].renderLayer = deckRenderLayers[i];
-  const backRl = prototype.fence_pictures?.back_fence_render_layer ?? "elevated-lower-object";
-  const frontRl = prototype.fence_pictures?.front_fence_render_layer ?? "elevated-higher-object";
+  const fences = prototype.fence_pictures;
+  const backRl = fences?.back_fence_render_layer ?? "elevated-lower-object";
+  const frontRl = fences?.front_fence_render_layer ?? "elevated-higher-object";
+  const backUpperRl = fences?.back_fence_render_layer_secondary ?? backRl;
+  const frontUpperRl = fences?.front_fence_render_layer_secondary ?? frontRl;
   for (const [sideIndex, side] of deck.sides.entries()) {
-    const rl = sideIndex === 0 ? backRl : frontRl;
-    for (const seg of side) {
+    const split = deckSplit(type, direction, sideIndex);
+    for (const [i, seg] of side.entries()) {
+      const front = deckFront(type, direction, sideIndex, i);
+      const lowerRl = front ? frontRl : backRl;
+      const upperRl = split || front ? frontUpperRl : backUpperRl;
       for (const pair of Object.values(seg)) {
-        pair[0][0].renderLayer = rl;
-        pair[1][0].renderLayer = rl;
+        pair[0][0].renderLayer = lowerRl;
+        pair[1][0].renderLayer = upperRl;
       }
     }
   }
@@ -416,8 +430,9 @@ export async function transitionLayers(type, direction, prototype, options = {})
   const {pixelsPerTile} = validateLayerOptions(options);
   const state = await transitionPictures(type, direction, prototype, ({layers: sprites, index, offset, cutY, columns}) => {
     const lower = [], upper = [];
-    for (let i = 0; i < sprites.length; i++) {
-      const sprite = sprites[i];
+    const flat = sprites.flatMap(s => Array.isArray(s?.layers) ? s.layers : [s]);
+    for (let i = 0; i < flat.length; i++) {
+      const sprite = flat[i];
       if (!visibleRoles.has(spriteRole(sprite))) continue;
       const layer = normalizeSprite(sprite, {
         path: `${type}[${i}]`,
@@ -435,15 +450,20 @@ export async function transitionLayers(type, direction, prototype, options = {})
   });
   if (state.type === "rail-ramp") {
     const a = prototype.pictures.render_layers, b = prototype.pictures.secondary_render_layers;
+    const fences = prototype.fence_pictures;
     for (const l of state.path) l.renderLayer = a.stone_path;
     for (const l of state.upper) l.renderLayer = b.stone_path;
     for (const l of state.front) l.renderLayer = a.front_end;
     for (const l of state.back) l.renderLayer = a.back_end;
+    const upperSet = new Set(state.upper);
+    const rearRl = fences?.back_fence_render_layer ?? "lower-object-above-shadow";
+    const nearRl = fences?.front_fence_render_layer_secondary ?? "elevated-higher-object";
+    const highRl = fences?.front_fence_render_layer_secondary ?? b.metal;
     for (const fence of Object.values(state.fences ?? {})) {
       for (const l of fence.object) l.renderLayer = a.tie;
-      for (const l of fence.high) l.renderLayer = b.metal;
-      for (const l of fence.rear ?? []) l.renderLayer = prototype.fence_pictures?.back_fence_render_layer ?? "lower-object-above-shadow";
-      for (const l of fence.near ?? []) l.renderLayer = prototype.fence_pictures?.front_fence_render_layer ?? "elevated-higher-object";
+      for (const l of fence.high) l.renderLayer = highRl;
+      for (const l of fence.rear ?? []) if (!upperSet.has(l)) l.renderLayer = rearRl;
+      for (const l of fence.near ?? []) l.renderLayer = nearRl;
     }
   }
   return state;

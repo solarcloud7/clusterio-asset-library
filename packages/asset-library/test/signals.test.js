@@ -167,4 +167,5 @@ test("signalLayers returns normalized MachineLayer arrays compatible with select
   assert.equal(layer.height, 128);
   assert.equal(selected[low][0][0].filename, "metal.png");
   assert.equal(selected[high][0][0].filename, "upper.png");
+  await assert.rejects(signalLayers(chain, proto, 1, {pixelsPerTile: 0}), RangeError);
 });

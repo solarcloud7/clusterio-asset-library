@@ -33,7 +33,11 @@ export interface EntityOptions extends Omit<MachineOptions, "direction"> {
   safe?: boolean;
 }
 
-/** Determine the canonical direction list to inspect for a prototype. */
+/**
+ * Determine the canonical direction list to inspect for a prototype.
+ * Note: `rail-support` returns 8-way headings (`[0..7]`) for `transitionLayers()`, whereas
+ * `entityPicture()` delegates `graphics_set` entities to 4-way headings.
+ */
 export declare function entityDirections(prototype: Record<string, unknown>): readonly EntityDirection[];
 
 /**

@@ -175,7 +175,7 @@ function signalColor(value) {
 }
 
 /** Build normalized layer tables for a rail-signal or rail-chain-signal, compatible with `selectSignal`. */
-export function signalLayers(type, prototype, layer, {pixelsPerTile = 64} = {}) {
+export async function signalLayers(type, prototype, layer, {pixelsPerTile = 64} = {}) {
   check(Number.isFinite(pixelsPerTile) && pixelsPerTile > 0, "pixelsPerTile");
   return signalPictures(type, prototype, layer, ({layers: sprites, index: frameIndex, columns, offset, role, renderLayer}) =>
     sprites.map((sprite, i) => {

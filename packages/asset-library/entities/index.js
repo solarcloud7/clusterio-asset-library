@@ -151,6 +151,10 @@ const validPipeSides = value => record(value) && ["north", "east", "south", "wes
 
 /**
  * Determine the canonical direction list to inspect for a prototype.
+ * Note: rail, transition, signal, and vehicle types return the canonical headings for their
+ * specialized selectors (for example, `rail-support` returns 8-way headings `[0..7]` for
+ * `transitionLayers()`, whereas `entityPicture()` delegates `graphics_set` entities to 4-way
+ * machine headings).
  */
 export function entityDirections(prototype) {
   if (!record(prototype)) return [0];
