@@ -73,7 +73,7 @@ export function fluids(selection) {
     }
     case "pipe-to-ground":
       ownSide(prototype.pictures, "pictures");
-      for (const key of ["visualization", "disabled_visualization"]) if (has(key)) exclude(key, "interface");
+      for (const key of ["visualization", "disabled_visualization", "underground_sprite"]) if (has(key)) exclude(key, "interface");
       return;
     case "pump":
     case "valve": {

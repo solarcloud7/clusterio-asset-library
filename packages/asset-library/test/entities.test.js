@@ -4,7 +4,8 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
 import {beltRegion} from "../belts/index.js";
-import {entityDirections, entityPicture, entityRuleVersion} from "../entities/index.js";
+import {entityDirections, entityPicture, entityRuleVersion, heatPipePictures} from "../entities/index.js";
+import {pickSpriteCell} from "../entities/rotated.js";
 import {hasNamedShadowSegment, isNamedShadowKey, layerRoleForPath} from "../images/layers.js";
 import {openCache, verifyRenderedImage} from "../offline/cache.js";
 import {fencePass} from "../rails/elevated.js";
@@ -610,4 +611,123 @@ test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pi
   const valveEast = entityPicture(valve, {direction: 4});
   assert.deepEqual(valveEast.gaps, []);
   assert.equal(valveEast.layers[0].filename, "__mod__/v-e.png");
+});
+
+test("underground-belt handles missing belt_animation_set, beltType/sideLoading, and underground_remove_belts_sprite", () => {
+  const ug = {
+    type: "underground-belt",
+    name: "express-underground-belt",
+    belt_animation_set: {
+      animation_set: {filename: "__base__/belt.png", width: 128, height: 128, frame_count: 16, direction_count: 20, scale: 0.5},
+      north_index: 3, east_index: 1, south_index: 4, west_index: 2,
+    },
+    structure: {
+      direction_in: {sheet: {filename: "__base__/ug-in.png", width: 192, height: 192, scale: 0.5}},
+      direction_out: {sheet: {filename: "__base__/ug-out.png", width: 192, height: 192, scale: 0.5}},
+      direction_in_side_loading: {sheet: {filename: "__base__/ug-in-sl.png", width: 192, height: 192, scale: 0.5}},
+      direction_out_side_loading: {sheet: {filename: "__base__/ug-out-sl.png", width: 192, height: 192, scale: 0.5}},
+    },
+    underground_remove_belts_sprite: {filename: "__core__/remove.png", width: 64, height: 64},
+  };
+  const out = entityPicture(ug, {direction: 0, beltType: "output", sideLoading: true});
+  assert.deepEqual(out.gaps, []);
+  assert.ok(out.layers.some(l => l.filename === "__base__/ug-out-sl.png"));
+  assert.ok(out.excluded.some(e => e.path === "underground_remove_belts_sprite" && e.reason === "interface"));
+  assert.ok(out.excluded.some(e => e.path === "structure.direction_in" && e.reason === "state"));
+
+  const noBelt = {...ug, belt_animation_set: undefined};
+  assert.ok(entityPicture(noBelt, {direction: 0}).gaps.some(g => g.path === "belt_animation_set" && g.reason === "missing-graphics"));
+});
+
+test("pipe-to-ground underground_sprite, fulgoran lightning-attractor, heat-pipe, and land-mine", () => {
+  const duct = {
+    type: "pipe-to-ground",
+    name: "duct-underground",
+    pictures: {
+      north: {filename: "__mod__/d-n.png", width: 64, height: 64, scale: 0.5},
+      east: {filename: "__mod__/d-e.png", width: 64, height: 64, scale: 0.5},
+      south: {filename: "__mod__/d-s.png", width: 64, height: 64, scale: 0.5},
+      west: {filename: "__mod__/d-w.png", width: 64, height: 64, scale: 0.5},
+    },
+    underground_sprite: {filename: "__core__/arrow.png", width: 64, height: 64},
+    fluid_box: {pipe_connections: [{direction: 0, position: [0, 0]}]},
+  };
+  const ductDirect = entityPicture(duct, {direction: 0});
+  assert.deepEqual(ductDirect.gaps, []);
+  assert.ok(ductDirect.excluded.some(e => e.path === "underground_sprite" && e.reason === "interface"));
+  const ductConn = entityPicture(duct, {direction: 0, connections: {"fluid_box.pipe_connections[0]": "open"}});
+  assert.deepEqual(ductConn.gaps, []);
+  assert.ok(ductConn.excluded.some(e => e.path === "underground_sprite" && e.reason === "interface"));
+
+  const fulgoran = {
+    type: "lightning-attractor",
+    name: "fulgoran-ruin-attractor",
+    chargable_graphics: {charge_animation: {filename: "__sa__/charge.png", width: 64, height: 64}},
+    stateless_visualisation: {
+      period: 0,
+      animation: {sheet: {filename: "__sa__/ruin.png", width: 448, height: 384, variation_count: 4, line_length: 4, frame_count: 1, scale: 0.5}},
+    },
+  };
+  const ruin = entityPicture(fulgoran, {variation: 2});
+  assert.deepEqual(ruin.gaps, []);
+  assert.equal(ruin.layers.length, 1);
+  assert.deepEqual(ruin.layers[0].region, {left: 896, top: 0, width: 448, height: 384});
+
+  const heatPipe = {
+    type: "heat-pipe",
+    name: "heat-pipe",
+    connection_sprites: {
+      single: [{filename: "__base__/hp-single.png", width: 64, height: 64, scale: 0.5}],
+      cross: [{filename: "__base__/hp-cross.png", width: 64, height: 64, scale: 0.5}],
+    },
+    heat_glow_sprites: {single: [{filename: "__base__/hp-glow.png", width: 64, height: 64, scale: 0.5}]},
+  };
+  assert.equal(heatPipePictures.length, 16);
+  assert.deepEqual(entityDirections(heatPipe), [0]);
+  const hpSingle = entityPicture(heatPipe);
+  assert.deepEqual(hpSingle.gaps, []);
+  assert.equal(hpSingle.layers[0].filename, "__base__/hp-single.png");
+  assert.ok(hpSingle.excluded.some(e => e.path === "heat_glow_sprites" && e.reason === "activity"));
+  assert.equal(entityPicture(heatPipe, {heatPipePicture: "cross"}).layers[0].filename, "__base__/hp-cross.png");
+  assert.equal(entityPicture(heatPipe, {heatPipePicture: "t_up"}).gaps[0].reason, "missing-graphics");
+
+  const mine = {
+    type: "land-mine",
+    name: "land-mine",
+    picture_safe: {filename: "__base__/mine-safe.png", width: 64, height: 64, scale: 0.5},
+    picture_set: {filename: "__base__/mine-set.png", width: 64, height: 64, scale: 0.5},
+    picture_set_enemy: {filename: "__base__/mine-enemy.png", width: 32, height: 32},
+  };
+  assert.deepEqual(entityDirections(mine), [0]);
+  const armed = entityPicture(mine);
+  assert.deepEqual(armed.gaps, []);
+  assert.equal(armed.layers[0].filename, "__base__/mine-set.png");
+  assert.ok(armed.excluded.some(e => e.path === "picture_safe" && e.reason === "state"));
+  const safeMine = entityPicture(mine, {safe: true});
+  assert.deepEqual(safeMine.gaps, []);
+  assert.equal(safeMine.layers[0].filename, "__base__/mine-safe.png");
+});
+
+test("pickSpriteCell covers stripes, filenames/lines_per_file, and unsupported-layout gaps", () => {
+  const stripeCell = pickSpriteCell({
+    width: 64, height: 64, direction_count: 4, frame_count: 2,
+    stripes: [
+      {filename: "__mod__/s0.png", width_in_frames: 2, height_in_frames: 2},
+      {filename: "__mod__/s1.png", width_in_frames: 2, height_in_frames: 2, x: 10, y: 20},
+    ],
+  }, {rowIndex: 2, frame: 1});
+  assert.deepEqual(stripeCell, {filename: "__mod__/s1.png", region: {left: 74, top: 20, width: 64, height: 64}, frames: 2});
+
+  const multiFile = pickSpriteCell({
+    width: 32, height: 32, direction_count: 4, frame_count: 2, line_length: 2, lines_per_file: 2,
+    filenames: ["__mod__/f0.png", "__mod__/f1.png"],
+  }, {rowIndex: 3, frame: 1});
+  assert.deepEqual(multiFile, {filename: "__mod__/f1.png", region: {left: 32, top: 32, width: 32, height: 32}, frames: 2});
+
+  assert.equal(pickSpriteCell({
+    filename: "__mod__/b.png", width: 64, height: 64, direction_count: 4, frame_count: 4, run_mode: "backward",
+  }, {rowIndex: 0}), "unsupported-layout");
+  assert.equal(pickSpriteCell({
+    filename: "__mod__/b.png", width: 64, height: 64, direction_count: 4, frame_count: 4, frame_sequence: [1, 2],
+  }, {rowIndex: 0}), "unsupported-layout");
 });

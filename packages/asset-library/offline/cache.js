@@ -59,7 +59,7 @@ function versions(game, mods) {
 }
 
 /**
- * Verify a rendered RGBA tile before writing it into the persistent cache.
+ * @internal Verify a rendered RGBA tile before writing it into the persistent cache.
  * Rejects invalid dimensions and mismatched RGBA buffer lengths. Rejects fully
  * transparent renders when `allowEmpty` is false (callers supplying a legitimate
  * empty prototype icon should leave `allowEmpty` true).

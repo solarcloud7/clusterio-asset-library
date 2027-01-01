@@ -15,7 +15,9 @@ const nonShadowKeys = new Set([
   "growth_variations",
 ]);
 
-/** True when a Factorio prototype property name denotes a shadow sprite (even without draw_as_shadow). */
+/**
+ * @internal True when a Factorio prototype property name denotes a shadow sprite (even without draw_as_shadow).
+ */
 export function isNamedShadowKey(key) {
   if (typeof key !== "string" || !key || nonShadowKeys.has(key)) return false;
   if (/^shadow_?(animation|sprite|idle|in_motion|working|sparks|pictures?|overlay|layer)/.test(key)) return true;
@@ -24,7 +26,9 @@ export function isNamedShadowKey(key) {
   return false;
 }
 
-/** True when any dot/bracket segment in a prototype path denotes a shadow sprite. */
+/**
+ * @internal True when any dot/bracket segment in a prototype path denotes a shadow sprite.
+ */
 export function hasNamedShadowSegment(path) {
   if (!path) return false;
   const parts = Array.isArray(path) ? path : String(path).split(/[.[\]]+/).filter(Boolean);
@@ -35,7 +39,9 @@ export function hasNamedShadowSegment(path) {
 export const layerRole = sprite =>
   sprite.draw_as_shadow ? "shadow" : sprite.draw_as_glow ? "glow" : sprite.draw_as_light ? "light" : "body";
 
-// Path-aware role classification catching unflagged named shadow keys (e.g. hand_base_shadow, shadow_animation).
+/**
+ * @internal Path-aware role classification catching unflagged named shadow keys (e.g. hand_base_shadow, shadow_animation).
+ */
 export const layerRoleForPath = (sprite, path) =>
   sprite?.draw_as_shadow || hasNamedShadowSegment(path) ? "shadow" : layerRole(sprite ?? {});
 

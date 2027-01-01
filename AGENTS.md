@@ -12,7 +12,7 @@
 
 Read the [architecture overview](docs/architecture/README.md) before architectural work.
 
-Run with Node 24 and pnpm. Run `pnpm test`, `pnpm run test:package`, and `git diff --check` before pushing. Use codex/ branches for changes. Keep real artwork, client installs, mod archives, credentials and full game exports outside Git. Test with generated images and temporary directories.
+Run with Node 24 and pnpm. Run `pnpm test`, `pnpm run test:package`, and `git diff --check` before pushing (and `pnpm run test:browser` for plugin-page or browser-module changes). Before pushing any branch, run a read-only self-review over `git diff origin/main...HEAD` checking determinism & cache safety, fail-loud gap symmetry, consumer-agnostic boundaries, and real failure-path tests. Use codex/ branches for changes. Keep real artwork, client installs, mod archives, credentials and full game exports outside Git. Test with generated images and temporary directories.
 
 Keep catalog lookup and validation in the shared reader. Put game-file resolution and compositing in reusable exporter modules. Callers own presentation, permissions and scene rendering. Keep the reader usable without Clusterio, Docker or a Factorio installation. Do not depend on Clusterio test-only helpers. Never replace the standard export.
 

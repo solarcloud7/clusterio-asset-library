@@ -195,11 +195,13 @@ export async function kit() {
   return [connection, library.plugin.assetLibraryProvider, library.warnings];
 }
 
+import {entityPicture, heatPipePictures} from "@solarcloud7/clusterio-asset-library/entities";
 import type {LayerStyle} from "@solarcloud7/clusterio-asset-library/pipes";
 import {blendForceMask, machineDirections, machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
 export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
   for (const direction of machineDirections(prototype)) machinePicture(prototype, {direction});
+  entityPicture(prototype, {heatPipePicture: heatPipePictures[0], beltType: "output", sideLoading: true, safe: true});
   machinePicture(prototype, {direction: 2, ghost: true});
   machinePicture(prototype, {connections: {}, fusionDisconnected: true});
   machinePicture(prototype, {heat: {temperature: 15, connected: false}});

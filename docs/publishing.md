@@ -8,6 +8,9 @@ Manual runs share one queue from version planning through approval, soak and rel
 
 **First promotion after the canary migration.** Choose `minor` for `0.11.0-beta.1` or a later version. The old `0.10.2-canary.*` builds sort above `0.10.2-beta.*` and can satisfy a beta caret range on that base. Planning rejects a base already used for a published canary. Normal patch bumps resume after the first stable promotion.
 
+> [!NOTE]
+> `@beta` -> `@latest` promotion remains paused until visual sign-off for Greenfield v2 completes. Continuous `@canary` builds on `main` remain active.
+
 ## Before the first promotion
 
 1. Protect changes to release workflows on `main`. Protect release tags against updates and deletion, and allow the GitHub release jobs to create tags.
