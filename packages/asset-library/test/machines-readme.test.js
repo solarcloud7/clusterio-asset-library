@@ -7,7 +7,7 @@ const sprite = options => ({filename: "a.png", size: 8, ...options});
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
 
 test("the example in the README returns a tight picture and names what is missing", t => {
-  const [, code] = /## Machine bodies offline[^]*?```js\n([^]*?)```/.exec(read("../README.md"));
+  const [, code] = /## Machine bodies offline[^]*?```js\n([^]*?)```/.exec(read("../../../docs/selectors.md"));
   const [line, ...rest] = code.split("\n");
   assert.equal(line, 'import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";');
   const drawMachine = new Function("machinePicture", rest.join("\n").replace("export function", "return function"))(machinePicture);
@@ -25,7 +25,7 @@ test("the example in the README returns a tight picture and names what is missin
 });
 
 test("the README's example for pipe connections covers the open side and not the connected one", () => {
-  const [, code] = /### Pipe connections[^]*?```js\n([^]*?)```/.exec(read("../README.md"));
+  const [, code] = /### Pipe connections[^]*?```js\n([^]*?)```/.exec(read("../../../docs/selectors.md"));
   const [, ...rest] = code.split("\n");
   const connectedMachine = new Function("machinePicture", rest.join("\n").replace("export function", "return function"))(machinePicture);
   const covers = Object.fromEntries(["north", "east", "south", "west"].map(side => [side, sprite({filename: side + ".png"})]));
@@ -37,7 +37,7 @@ test("the README's example for pipe connections covers the open side and not the
 });
 
 test("the README's example for several entities draws the southern one last", () => {
-  const [, code] = /### Draw several entities[^]*?```js\n([^]*?)```/.exec(read("../README.md"));
+  const [, code] = /### Draw several entities[^]*?```js\n([^]*?)```/.exec(read("../../../docs/selectors.md"));
   const sortScene = new Function("drawingOrder", code.replace(/^import.*\n/, "").replace("export const sortScene =", "return"))(drawingOrder);
   const {layers} = machinePicture({graphics_set: {animation: sprite()}}), pipe = [{renderLayer: "object"}];
   assert.deepEqual(sortScene([{x: 0, y: 2, layers: pipe}, {x: 0, y: 0, layers}, {x: 0, y: -2, layers: pipe}]).map(({y}) => y), [-2, 0, 2]);
@@ -45,7 +45,7 @@ test("the README's example for several entities draws the southern one last", ()
 
 test("the README describes every option of a machine picture", () => {
   const options = [.../interface MachineOptions \{([^]*?)\n\}/.exec(read("../machines/index.d.ts"))[1].matchAll(/^  (\w+)\?:/gm)].map(([, name]) => name);
-  const guide = /## Machine bodies offline([^]*?)\n## /.exec(read("../README.md"))[1];
+  const guide = /## Machine bodies offline([^]*?)\n## /.exec(read("../../../docs/selectors.md"))[1];
   assert.ok(options.length > 8);
   assert.deepEqual(options.filter(name => !guide.includes("`" + name)), []);
 });

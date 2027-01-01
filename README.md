@@ -11,7 +11,7 @@ Share verified Factorio icons, entity/sprite layer selections, and original text
 
 ## Workspace Packages
 
-All three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`). `packages/capture` stays private and is scheduled to move out of this repository.
+All three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`). `packages/capture` stays private.
 
 | Workspace | Package | Responsibility |
 | --- | --- | --- |

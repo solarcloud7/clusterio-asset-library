@@ -5,7 +5,7 @@ import {drawingOrder} from "@solarcloud7/clusterio-asset-library/machines";
 import {rampWheels, vehiclePicture} from "@solarcloud7/clusterio-asset-library/vehicles";
 
 const read = path => readFileSync(new URL(path, import.meta.url), "utf8").replaceAll("\r\n", "\n");
-const guide = /## Locomotives and wagons offline([^]*?)\n## /.exec(read("../README.md"))[1];
+const guide = /## Locomotives and wagons offline([^]*?)\n## /.exec(read("../../../docs/selectors.md"))[1];
 
 test("the example in the README draws the wheels of a whole train first, and names what is missing", t => {
   const [first, second, ...rest] = /```js\n([^]*?)```/.exec(guide)[1].split("\n");

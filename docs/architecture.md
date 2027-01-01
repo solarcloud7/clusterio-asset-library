@@ -9,7 +9,7 @@ Clusterio Asset Library shares verified Factorio icons, sprite selections, and o
 | `packages/asset-library` | `@solarcloud7/clusterio-asset-library` | Public (lockstep) | Shared service client, Clusterio controller bridge, zero-import browser selectors, offline layer renderer & catalog SDK, synthetic test kit |
 | `packages/service` | `@solarcloud7/factorio-asset-service` | Public (lockstep) | Standalone Factorio asset service (also embeddable): source acquisition, CAS store, definition dumps, rail ID probes, on-demand image cache, HTTP/SSE v1 API |
 | `packages/plugin` | `@solarcloud7/clusterio-asset-library-plugin` | Public (lockstep) | Clusterio controller plugin (`asset_library`): embeds the service (or connects remotely), tracks default + per-instance exports, serves `/asset-library` |
-| `packages/capture` | `@solarcloud7/clusterio-capture` | Private (scheduled to move out) | Independent offline graphical reference captures for renderer verification; never invoked by asset reads |
+| `packages/capture` | `@solarcloud7/clusterio-capture` | Private | Independent offline graphical reference captures for renderer verification; never invoked by asset reads |
 
 The three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`). Asset Library owns world-blind prototype extraction, icon/sprite selection, layer ordering, verified cropping/resizing, and the [v1 contracts](../contracts/README.md). Callers own camera, zoom, chunk storage, tile pyramids, permissions, and final scene rendering.
 
@@ -28,7 +28,7 @@ The three public packages publish in lockstep (`asset-library` -> `service` -> `
 `@solarcloud7/clusterio-asset-library` also works without a running service or Clusterio:
 
 - **Zero-import browser selectors:** `./entities` (`entityPicture`, `entityDirections`), `./machines`, `./belts`, `./pipes`, `./natural`, `./vehicles`, `./rails`, `./rails/elevated`, and `./rails/signals` are pure ES modules with zero Node imports. They take resolved prototypes and caller-supplied state and return deterministic layer lists, bounds, exclusions, and explicit gaps.
-- **Offline Node SDK:** `AssetLibrary.openSources(roots)` reads verified original PNGs from extracted directories or versioned mod ZIPs. `./offline` exports `createLayerRenderer` and `compositeLayer`, which composite selector layers (straight-alpha and additive blending, optional Sharp Lanczos3 scaling), enforce `verifyRenderedImage()` before any write, report unresolved runtime colors in `unresolvedColors`, and persist verified outputs in a content-addressed PNG disk cache (`recipes/` + `objects/`). `AssetLibrary.resolveDefinitions`, `AssetLibrary.buildFromGame`, and `AssetLibrary.openCatalog` support offline definition resolution and file catalogs.
+- **Offline Node SDK:** `AssetLibrary.openSources(roots)` reads verified original PNGs from extracted directories or versioned mod ZIPs. `./offline` exports `createLayerRenderer` (which requires the optional `sharp` dependency for cropping and Lanczos3 scaling) and `compositeLayer` (pure RGBA straight-alpha and additive compositing that works without `sharp`); `createLayerRenderer` enforces `verifyRenderedImage()` before any write, reports unresolved runtime colors in `unresolvedColors`, and persists verified outputs in a content-addressed PNG disk cache (`recipes/` + `objects/`). `AssetLibrary.resolveDefinitions`, `AssetLibrary.buildFromGame`, and `AssetLibrary.openCatalog` support offline definition resolution and file catalogs.
 
 ```mermaid
 flowchart LR
