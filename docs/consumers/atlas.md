@@ -1,8 +1,8 @@
 # Map renderers • original textures and sprite selectors
 
-[Consumer guides](README.md) · [Service examples](service.md#directional-and-state-selected-sprites)
+[Consumer guides](README.md) · [Service examples](service-client.md#directional-and-state-selected-sprites)
 
-A map renderer supplies world state and draws the scene. The Asset Library interprets Factorio artwork, selects layers and shares reusable image preparation. A renderer can run shared selectors locally with verified resources. The service also offers a [direct reader](service.md#directional-and-state-selected-sprites).
+A map renderer supplies world state and draws the scene. The Asset Library interprets Factorio artwork, selects layers and shares reusable image preparation. A renderer can run shared selectors locally with verified resources. The service also offers a [direct reader](service-client.md#directional-and-state-selected-sprites).
 
 The [terrain artwork guide](atlas/terrain.md) covers verified regions and the proposed rules for selecting transition layers from supplied material and neighbor facts.
 

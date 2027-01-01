@@ -56,7 +56,7 @@ flowchart TD
     style W fill:#245b91,color:#fff
 ```
 
-Use `getOriginal(path)` for a complete PNG, `getLayers(query)` for a sprite and `getIcon(query)` for a finished icon. The Node client splits a [batch](../consumers/service.md) into requests of at most 256 queries and preserves input order. Check the gaps on each result.
+Use `getOriginal(path)` for a complete PNG, `getLayers(query)` for a sprite and `getIcon(query)` for a finished icon. The Node client splits a [batch](../consumers/service-client.md) into requests of at most 256 queries and preserves input order. Check the gaps on each result.
 
 ## Avoiding repeat transfers
 
@@ -100,7 +100,7 @@ The offline APIs use local files. `openSources` exposes textures and `openCatalo
 
 ## Icon consumers and approvals
 
-A consumer can call `getInventory` to compare visual digests, then request an exact type and name for a preview. A quality overlay changes the final image. The consumer owns the overlay, permissions and approval record. It checks [freshness](10-revisions.md#before-an-external-action) before writing externally. See the [controller icon contract](../chat-relay.md).
+A consumer can call `getInventory` to compare visual digests, then request an exact type and name for a preview. A quality overlay changes the final image. The consumer owns the overlay, permissions and approval record. It checks [freshness](10-revisions.md#before-an-external-action) before writing externally. See the [controller icon contract](../consumers/chat-relay.md).
 
 ## Map renderers and drawing order
 

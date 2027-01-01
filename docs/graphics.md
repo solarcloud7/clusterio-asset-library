@@ -28,7 +28,7 @@ Clusterio manages the pack and its assignment. The library owns both asset disco
 
 ## Discovery and first use
 
-Service discovery lists icon names and their resolved input identities. Only a request for prepared artwork or a visible digest triggers the necessary image work. See [how reuse works](architecture/08-processing.md) and the [direct client guide](consumers/service.md).
+Service discovery lists icon names and their resolved input identities. Only a request for prepared artwork or a visible digest triggers the necessary image work. See [how reuse works](architecture/08-processing.md) and the [direct client guide](consumers/service-client.md).
 
 ## Icon sizes
 

@@ -6,7 +6,7 @@ Start with the image your application needs. A gateway button needs one planet i
 
 ## Service integrations
 
-[Use one service client](service.md) for named icons, native originals and prepared layers. A renderer supplies the scene state. The service selects frames, reports missing layers and shares the pixel work. The examples below also cover the offline and controller interfaces.
+[Use one service client](service-client.md) for named icons, native originals and prepared layers. A renderer supplies the scene state. The service selects frames, reports missing layers and shares the pixel work. The examples below also cover the offline and controller interfaces.
 
 ## Which path fits?
 

@@ -8,7 +8,7 @@ Install the [published package](https://www.npmjs.com/package/@solarcloud7/clust
 npm install @solarcloud7/clusterio-asset-library
 ```
 
-For [direct service access](service.md), use the published library from 0.5.0 onward. The optional Clusterio plugin synchronizes the controller default. For a local library change, [test the packed candidate](../../README.md#verify-a-candidate) before publishing.
+For [direct service access](service-client.md), use the published library from 0.5.0 onward. The optional Clusterio plugin synchronizes the controller default. For a local library change, [test the packed candidate](../../README.md#verify-a-candidate) before publishing.
 
 ## Choose a reader
 

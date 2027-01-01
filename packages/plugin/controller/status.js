@@ -73,7 +73,7 @@ export function attachStatus(controller, failures, current, account = () => unde
 
   // Ask factorio.com. Remember the answer for the saved account until it changes or somebody tests it again.
   async function test(client, credentials) {
-    const key = same(credentials);
+    const key = same(credentials), since = failures.generation();
     let error, refused = false;
     try {
       // Ask for a release that is surely offered. What a pack needs says nothing about the account.
@@ -87,7 +87,7 @@ export function attachStatus(controller, failures, current, account = () => unde
       failures.worked("account test");
       if (!ok) [error, refused] = [reason, !!denied];
     } catch (failure) {
-      failures.failed("account test", failure);
+      failures.failed("account test", failure, "account test", since);
       error = failure.status === 404 ? "Upgrade the Asset Library service. It can't test an account."
         : "The Asset Library couldn't test the account.";
     }
@@ -122,6 +122,7 @@ export function attachStatus(controller, failures, current, account = () => unde
     const {client, job, pack, problem} = current();
     if (!client) return failure("not_configured", setup());
     if (job?.state === "incompatible") return failure("incompatible", job.detail);
+    const since = failures.generation();
     try {
       const {requestKey, ...snapshot} = await client.dashboard();
       const now = current();
@@ -165,7 +166,7 @@ export function attachStatus(controller, failures, current, account = () => unde
       if (problem && snapshot.selected) Object.assign(snapshot.selected, {state: "failed", reason: problem});
       return snapshot;
     } catch (error) {
-      failures.failed("status", error);
+      failures.failed("status", error, "status", since);
       if (error.status === 404) return incompatible();
       return failure(isUnanswered(error) ? "unreachable" : "unavailable", explain(error));
     }
@@ -197,6 +198,7 @@ export function attachStatus(controller, failures, current, account = () => unde
     const {client} = current(), credentials = account();
     if (!client) return {error: setup()};
     if (!credentials) return {error: "Set the Factorio username and token in the controller's settings."};
+    const since = failures.generation();
     try {
       const edition = packId === undefined ? "expansion" : editionOf(controller.modPacks.get(packId));
       await client.downloadClient({version, edition, ...credentials});
@@ -205,7 +207,7 @@ export function attachStatus(controller, failures, current, account = () => unde
       changed();
       return {};
     } catch (error) {
-      failures.failed("download", error);
+      failures.failed("download", error, "download", since);
       return {error: error.status === 400 ? error.message : "The Asset Library couldn't start the download."};
     }
   });

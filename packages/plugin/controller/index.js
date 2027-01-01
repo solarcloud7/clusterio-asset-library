@@ -337,8 +337,8 @@ export default async function setupController({controller, plugin, logger: outpu
     publish(job, result);
   }
 
-  function failed(job, error) {
-    failures.failed("synchronization", error);
+  function failed(job, error, since) {
+    failures.failed("synchronization", error, "synchronization", since);
     if (!error.local && !isOutage(error)) return announce(reject(error));
     // The inputs are unchanged, or refresh would have revoked them. Keep the last verified publication.
     // If only this controller lacks a good file, the rest of the selection stays usable. One file that never
@@ -463,10 +463,11 @@ export default async function setupController({controller, plugin, logger: outpu
     announce(withdrawn);
     if (!job.client) return;
     job.busy = true;
+    const since = failures.generation();
     void synchronize(job).then(() => {
       if (job === current && !stopped) failures.worked("synchronization");
     }, error => {
-      if (job === current && !stopped) failed(job, error);
+      if (job === current && !stopped) failed(job, error, since);
     }).finally(() => {
       job.busy = false;
       if (job !== current || stopped) return;

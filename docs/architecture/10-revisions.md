@@ -41,4 +41,4 @@ In this example a mod changes the selected frame. Both frames use the same sourc
 
 A direct service snapshot's asynchronous `assertCurrent()` checks the name, generation and revision against the service. A controller snapshot's synchronous `assertCurrent()` checks the publication held by the controller connection. Losing or replacing that publication invalidates the controller reader.
 
-A renderer producing a map of A can use its pinned inputs throughout. An approval for the current default needs an additional check immediately before upload. Recheck the selected artwork as well as the snapshot, especially when the application adds [overlays](../chat-relay.md#controller-contract). A change notification tells the application to refresh. It does not authorize a write.
+A renderer producing a map of A can use its pinned inputs throughout. An approval for the current default needs an additional check immediately before upload. Recheck the selected artwork as well as the snapshot, especially when the application adds [overlays](../consumers/chat-relay.md#controller-contract). A change notification tells the application to refresh. It does not authorize a write.

@@ -32,7 +32,7 @@ Start with [where the plugin fits](02-service-boundaries.md#where-the-clusterio-
 | Icon sizes | [Export comparison](../images/export-comparison.svg) shows the capped catalog sizes. [Direct service reads](../graphics.md#icon-sizes) can return larger icons. |
 | Pack lifecycle | [Interactive walkthrough of six scenarios](../asset-library-lifecycle.html) · [Controller and service exchange](../images/build-host.svg) |
 
-The reader and blueprint drawings show the local catalog and texture APIs. Controller icons come from the service on demand. See [service examples](../consumers/service.md) for direct requests.
+The reader and blueprint drawings show the local catalog and texture APIs. Controller icons come from the service on demand. See [service examples](../consumers/service-client.md) for direct requests.
 
 ## Service and storage diagrams
 
@@ -95,7 +95,7 @@ flowchart TD
     style V fill:#176b4a,color:#fff
 ```
 
-The plugin sends the versions, startup settings and any missing mod ZIPs. It checks that the publication still matches the default. A [direct reader](../consumers/service.md) can continue using its retained revision during a controller outage while the service and its sources remain accessible.
+The plugin sends the versions, startup settings and any missing mod ZIPs. It checks that the publication still matches the default. A [direct reader](../consumers/service-client.md) can continue using its retained revision during a controller outage while the service and its sources remain accessible.
 
 ### First-use processing
 

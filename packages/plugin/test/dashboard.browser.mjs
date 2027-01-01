@@ -577,6 +577,7 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     await tile("iron-plate Item").locator("img").waitFor();
     await tile("iron-plate Item").click();
     await dialog.getByRole("img").first().waitFor();
+    await opened();
     const {snapshot, pack} = replies.findLast(reply => reply.snapshot), {length} = replies;
     // The plugin's own library gets another address at each start. For the controller, this is one as well.
     f.fields["asset_library.service_url"] += "/";
@@ -587,7 +588,10 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     assert.notEqual(again().snapshot, snapshot);
     assert.equal(again().pack.revision, pack.revision);
     await dialog.getByRole("img").first().waitFor();
-    await close();
+    assert.equal(await fact("name"), "iron-plate");
+    // The background list reload remounts ItemDetails while keeping the modal open, which can drop activeElement.
+    await dialog.getByRole("button", {name: "Close"}).click();
+    await dialog.waitFor({state: "detached"});
     await tile("iron-plate Item").locator("img").waitFor();
     assert.equal(await items.getByText("The pack changed").count(), 0);
   });

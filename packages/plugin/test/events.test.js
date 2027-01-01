@@ -644,6 +644,25 @@ test("a lost connection isn't a broken export, and nothing that happened meanwhi
   assert.deepEqual([lines.length, lines[0][0], lines[1]], [2, "warn", ["info", "The Asset Library can be reached again."]], JSON.stringify(lines));
 });
 
+test("failureLog ignores stale pre-recovery outages without hiding new outages", () => {
+  const {log, logger} = recorder(), failures = failureLog(logger);
+  const outage = Object.assign(new TypeError("fetch failed"), {code: "UNREACHABLE", cause: {code: "ECONNREFUSED"}});
+  const beforeRecovery = failures.generation();
+  failures.failed("status", outage, "status", beforeRecovery);
+  failures.worked("synchronization");
+  // A late failure from a request started before recovery must not log a second outage.
+  failures.failed("synchronization", outage, "synchronization", beforeRecovery);
+  assert.deepEqual(log.map(([level, text]) => [level, text.replace(/ failed\..*/, " failed")]), [
+    ["warn", "Asset Library status failed"],
+    ["info", "The Asset Library can be reached again."],
+  ]);
+  // A new request started after recovery still reports a genuine new outage.
+  const afterRecovery = failures.generation();
+  failures.failed("status", outage, "status", afterRecovery);
+  assert.equal(log.length, 3);
+  assert.equal(log[2][0], "warn");
+});
+
 test("a token that is refused withdraws the artwork, and it returns by itself", {timeout: 60_000}, async t => {
   const f = await packFixture(t, {items, ...still}), {fetch} = globalThis;
   await f.available();

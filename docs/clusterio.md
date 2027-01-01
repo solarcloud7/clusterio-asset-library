@@ -1,6 +1,6 @@
 # Clusterio controller integration
 
-[Service setup](service.md) · [Client examples](consumers/service.md) · [Architecture](architecture/02-service-boundaries.md)
+[Service setup](service.md) · [Client examples](consumers/service-client.md) · [Architecture](architecture/02-service-boundaries.md)
 
 The Clusterio Asset Library plugin, `asset_library`, prepares artwork for the controller's default mod pack. It runs the Asset Library in its own process beside the controller. No game server stops, and no second container, address or shared password is needed.
 
