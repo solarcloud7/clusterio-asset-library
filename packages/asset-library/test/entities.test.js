@@ -150,10 +150,67 @@ test("entityPicture selects variation arrays, validates options/directions, and 
   };
   const v0 = entityPicture(simple, {variation: 0});
   const v1 = entityPicture(simple, {variation: 1});
+  assert.deepEqual(v0.gaps, []);
+  assert.deepEqual(v1.gaps, []);
   assert.equal(v0.layers.length, 1);
   assert.equal(v0.layers[0].filename, "__base__/rock-0.png");
+  assert.ok(v0.excluded.some(e => e.path === "pictures[1]" && e.reason === "variation"));
   assert.equal(v1.layers.length, 1);
   assert.equal(v1.layers[0].filename, "__base__/rock-1.png");
+  assert.ok(v1.excluded.some(e => e.path === "pictures[0]" && e.reason === "variation"));
+
+  // Named-side and plain Sprite4Way forms must never be shifted by sheetFrame.
+  const tankNamed = {
+    type: "storage-tank",
+    name: "tank-named",
+    pictures: {
+      picture: {
+        north: {filename: "__base__/tn.png", width: 64, height: 64, scale: 0.5},
+        east: {filename: "__base__/te.png", width: 64, height: 64, scale: 0.5},
+        south: {filename: "__base__/ts.png", width: 64, height: 64, scale: 0.5},
+        west: {filename: "__base__/tw.png", width: 64, height: 64, scale: 0.5},
+      },
+    },
+  };
+  const tankEast = entityPicture(tankNamed, {direction: 4});
+  assert.deepEqual(tankEast.gaps, []);
+  assert.equal(tankEast.layers[0].filename, "__base__/te.png");
+  assert.equal(tankEast.layers[0].region.left, 0);
+
+  // 4-frame storage-tank sheet uses distinct cells for N(0), E(1), S(2), W(3).
+  const tank4 = {
+    type: "storage-tank",
+    name: "tank-4",
+    pictures: {
+      picture: {sheet: {filename: "__base__/t4.png", width: 64, height: 64, frames: 4, scale: 0.5}},
+    },
+  };
+  assert.deepEqual([0, 4, 8, 12].map(d => entityPicture(tank4, {direction: d}).layers[0].region.left), [0, 64, 128, 192]);
+
+  // Generic combinator {sheet} selects direction frame (defaulting to 4 frames).
+  const dpSheet = {
+    type: "display-panel",
+    name: "display-panel",
+    sprites: {sheet: {filename: "__base__/dps.png", width: 32, height: 32, scale: 0.5}},
+  };
+  assert.deepEqual([0, 4, 8, 12].map(d => entityPicture(dpSheet, {direction: d}).layers[0].region.left), [0, 32, 64, 96]);
+
+  // Plain inserter platform_picture must not be shifted by inserter sheet column offset.
+  const plainIns = {
+    type: "inserter",
+    name: "plain-inserter",
+    platform_picture: {filename: "__base__/plat.png", width: 105, height: 79, scale: 0.5},
+  };
+  assert.equal(entityPicture(plainIns, {direction: 8}).layers[0].region.left, 0);
+
+  // Negative variation is rejected even when delegating to machinePicture.
+  const badVar = entityPicture({
+    type: "assembling-machine",
+    name: "assembler",
+    graphics_set: {animation: {filename: "__base__/asm.png", width: 64, height: 64, scale: 0.5}},
+  }, {variation: -1});
+  assert.equal(badVar.layers.length, 0);
+  assert.equal(badVar.gaps[0].reason, "invalid-frame");
 
   const badOpt = entityPicture(simple, /** @type {any} */ ({bogusOption: true}));
   assert.equal(badOpt.layers.length, 0);
@@ -202,6 +259,7 @@ test("entityPicture handles apply_projection, radar integration_patch, array bas
   assert.deepEqual(radarNoProj.gaps, []);
   assert.equal(radarNoProj.layers.length, 2);
   assert.equal(radarNoProj.layers[0].renderLayer, "lower-object");
+  assert.equal(radarNoProj.excluded.some(e => e.path === "integration_patch"), false);
   assert.equal(radarNoProj.layers[1].region.left, 0);
   assert.equal(radarNoProj.layers[1].region.top, 254); // index 8 on 8-col sheet
 
@@ -269,6 +327,7 @@ test("fencePass classifies deck and ramp fence passes from prototype render laye
   assert.equal(fencePass("elevated-straight-rail", 4, 1, {}), "front");
   assert.equal(fencePass("rail-ramp", 4, 0, {}), "back");
   assert.equal(fencePass("rail-ramp", 4, 1, {}), "front");
+  assert.equal(fencePass("rail-ramp", 12, 1, {}), "front");
   assert.equal(fencePass("rail-ramp", 0, 1, {}), "back");
   assert.equal(fencePass("rail-ramp", 4, 0, {
     fence_pictures: {back_fence_render_layer: "lower-object-above-shadow", front_fence_render_layer: "object"},

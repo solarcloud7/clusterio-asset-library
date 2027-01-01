@@ -83,7 +83,8 @@ const commonIndirectExclusions = [
 
 function excludeIfArt(proto, c, pairs) {
   for (const [key, reason] of pairs) {
-    if (Object.hasOwn(proto, key) && hasArt(proto[key])) c.exclude(key, reason);
+    const alreadyDrawn = c.layers.some(l => l.path === key || l.path.startsWith(key + ".") || l.path.startsWith(key + "["));
+    if (!alreadyDrawn && Object.hasOwn(proto, key) && hasArt(proto[key])) c.exclude(key, reason);
   }
 }
 
@@ -268,8 +269,8 @@ function selectEntity(proto, options) {
     }
     case "storage-tank": {
       if (record(proto.pictures)) {
-        const sheetFrame = direction % 8 === 0 ? 0 : 1;
-        c.visit(proto.pictures.picture, "pictures.picture", {sheetFrame});
+        // Sprite4Way sheets automatically cycle frames (2-frame N/S+E/W or 4-frame N/E/S/W).
+        c.visit(proto.pictures.picture, "pictures.picture");
         for (const [k, reason] of [["fluid_background", "fluid"], ["window_background", "fluid"], ["flow_sprite", "fluid"], ["gas_flow", "fluid"], ["frozen_patch", "frozen"]]) {
           if (Object.hasOwn(proto.pictures, k) && hasArt(proto.pictures[k])) {
             c.exclude("pictures." + k, reason);
@@ -426,8 +427,9 @@ function selectEntity(proto, options) {
       excludeIfArt(proto, c, [["recharging_animation", "activity"], ["recharging_light", "light-source"]]);
       break;
     case "inserter":
-      // inserter-platform.png columns are ordered south (0), west (1), north (2), east (3).
-      c.visit(proto.platform_picture, "platform_picture", {sheetFrame: (Math.floor(direction / 4) + 2) % 4, frame: 0});
+      // inserter-platform.png sheet columns are ordered south (0), west (1), north (2), east (3).
+      // sheetOffset applies only inside sheet/sheets, never to plain or named-side sprites.
+      c.visit(proto.platform_picture, "platform_picture", {sheetOffset: 2, frame: 0});
       excludeIfArt(proto, c, [
         ["hand_base_picture", "activity"],
         ["hand_closed_picture", "activity"],
@@ -479,7 +481,8 @@ function selectEntity(proto, options) {
       break;
   }
 
-  excludeIfArt(proto, c, commonIndirectExclusions);
+  const drawnRoots = new Set(c.layers.map(l => l.path.split(/[.[]/)[0]));
+  excludeIfArt(proto, c, commonIndirectExclusions.filter(([key]) => !drawnRoots.has(key)));
   leftovers(proto, {layers: c.layers, gaps: c.gaps, excluded: c.excluded}, path => c.gap(path, "unsupported-artwork"));
   if (!c.layers.length && !c.gaps.length && (options.roles ?? ["body", "glow"]).includes("body")) {
     c.gap("picture", "missing-body");
@@ -501,6 +504,9 @@ export function entityPicture(prototype, options = {}) {
   }
   if (shouldDelegateToMachines(prototype, options)) {
     const {variation, ...machineOptions} = options;
+    if (variation !== undefined && !natural(variation)) {
+      return {layers: [], bounds: null, gaps: [{path: "variation", reason: "invalid-frame"}], excluded: []};
+    }
     return machinePicture(prototype, machineOptions);
   }
   return selectEntity(prototype, options);

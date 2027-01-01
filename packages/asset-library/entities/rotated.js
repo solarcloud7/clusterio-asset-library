@@ -34,7 +34,7 @@ function stripeRegion(stripes, index, sheet) {
 export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0, sheetFrame = undefined} = {}) {
   const dirCount = sprite.direction_count ?? 1;
   const frameCount = sprite.frame_count ?? 1;
-  const sheetFrames = sprite.frames ?? 1;
+  const sheetFrames = sprite.frames ?? (sheetFrame !== undefined ? 4 : 1);
   const variationCount = sprite.variation_count ?? 1;
   if (!positive(dirCount) || !positive(frameCount) || !positive(sheetFrames) || !positive(variationCount)) return "invalid-geometry";
 
@@ -49,7 +49,10 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
   let cellIndex = 0;
   let totalFrames = frameCount;
   if (sheetFrame !== undefined) {
-    cellIndex = sheetFrames > 1 ? sheetFrame % sheetFrames : sheetFrame;
+    const repeat = sprite.frame_repeat ?? 1;
+    if (!Number.isSafeInteger(repeat) || repeat < 0) return "invalid-geometry";
+    // Match Sprite4Way sheet cycling (machines/fourway.js): fewer frames than 4 wraps cleanly.
+    cellIndex = Math.floor(sheetFrame / Math.max(1, repeat)) % sheetFrames;
     totalFrames = 1;
   } else if (dirCount === 1 && sheetFrames === 1 && variationCount > 1) {
     cellIndex = variation % variationCount;
@@ -57,14 +60,15 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
   } else if (dirCount > 1) {
     const backEqualsFront = sprite.back_equals_front === true;
     const ccw = sprite.counterclockwise === true;
-    const maxAngle = backEqualsFront ? 8 : 16;
-    const wrapped = backEqualsFront ? direction % 8 : direction % 16;
-    const angle = wrapped * 2 * Math.PI / maxAngle;
+    const angle = (direction % 16) * 2 * Math.PI / 16;
     // Factorio projects 3D orientation through the 45-degree camera pitch unless apply_projection is false.
+    // Project before applying back_equals_front symmetry. Math.round matches verified Factorio 2.1.25
+    // car/tank captures (direction 6 -> 26, direction 14 -> 58).
     const projected = sprite.apply_projection === false
       ? angle
       : Math.atan2(Math.sin(angle) * camera, Math.cos(angle));
-    const norm = ((projected / (2 * Math.PI)) % 1 + 1) % 1;
+    let norm = ((projected / (2 * Math.PI)) % 1 + 1) % 1;
+    if (backEqualsFront) norm = (norm * 2) % 1;
     const scaled = norm * dirCount;
     const dirIndex = ccw ? (dirCount - Math.round(scaled)) % dirCount : Math.round(scaled) % dirCount;
     const frameIndex = frame % frameCount;
@@ -76,7 +80,7 @@ export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0,
 
   const columns = sprite.line_length || (
     sheetFrame !== undefined
-      ? Math.max(sheetFrames, sheetFrame + 1)
+      ? sheetFrames
       : dirCount * frameCount > 1
         ? dirCount * frameCount
         : Math.max(sheetFrames, variationCount)
@@ -199,6 +203,9 @@ export function createCollector({direction = 0, frame = 0, variation = 0, pixels
       if (!node.length) return gap(path, "empty-layers");
       if (ctx.variationList) {
         const idx = variation % node.length;
+        for (let i = 0; i < node.length; i++) {
+          if (i !== idx) exclude(`${path}[${i}]`, "variation");
+        }
         return visit(node[idx], `${path}[${idx}]`, {...ctx, variationList: false});
       }
       for (const [i, child] of node.entries()) visit(child, path + "[" + i + "]", ctx);
@@ -215,21 +222,27 @@ export function createCollector({direction = 0, frame = 0, variation = 0, pixels
       for (const other of headings) {
         if (other !== chosen && Object.hasOwn(node, other)) exclude(path + "." + other, "direction");
       }
-      return visit(node[chosen], path + "." + chosen, {...ctx, variationList: false});
+      const {sheetOffset, sheetFrame, ...childCtx} = ctx;
+      return visit(node[chosen], path + "." + chosen, {...childCtx, variationList: false});
     }
 
     if (Object.hasOwn(node, "layers")) {
+      const {sheetOffset, sheetFrame, ...childCtx} = ctx;
       return visit(node.layers, path + ".layers", {
-        ...ctx,
+        ...childCtx,
         variationList: false,
         renderLayer: node.render_layer ?? ctx.renderLayer,
       });
     }
     if (Object.hasOwn(node, "sheets")) {
-      return visit(node.sheets, path + ".sheets", {...ctx, variationList: false});
+      const sf = ctx.sheetFrame ?? ((Math.floor((dir % 16) / 4) + (ctx.sheetOffset ?? 0)) % 4);
+      const {sheetOffset, ...childCtx} = ctx;
+      return visit(node.sheets, path + ".sheets", {...childCtx, sheetFrame: sf, variationList: false});
     }
     if (Object.hasOwn(node, "sheet")) {
-      return visit(node.sheet, path + ".sheet", {...ctx, variationList: false});
+      const sf = ctx.sheetFrame ?? ((Math.floor((dir % 16) / 4) + (ctx.sheetOffset ?? 0)) % 4);
+      const {sheetOffset, ...childCtx} = ctx;
+      return visit(node.sheet, path + ".sheet", {...childCtx, sheetFrame: sf, variationList: false});
     }
     const isLeaf = Object.hasOwn(node, "filename") || Object.hasOwn(node, "filenames") || Object.hasOwn(node, "stripes");
     if (isLeaf) return place(node, path, ctx);
