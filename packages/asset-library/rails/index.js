@@ -178,16 +178,32 @@ export function groundRailLayers(prototype, options = {}) {
   if (!pictures || typeof pictures !== "object" || Array.isArray(pictures)) {
     return {layers, bounds: null, gaps: [{path: "pictures", reason: "missing-graphics"}], excluded};
   }
-  const key = railCompass[direction / 2];
+  const requestedKey = railCompass[direction / 2];
+  const slot = Object.hasOwn(pictures, requestedKey) ? pictures[requestedKey] : undefined;
+  const isSlotObj = slot && typeof slot === "object" && !Array.isArray(slot);
+  let bodyDirection = direction;
+  let invalidAlias = false;
+  if (isSlotObj && Object.hasOwn(slot, "alias")) {
+    const aliasIdx = typeof slot.alias === "string" ? railCompass.indexOf(slot.alias) : -1;
+    if (aliasIdx < 0) invalidAlias = true;
+    else bodyDirection = aliasIdx * 2;
+  } else if (isSlotObj && Object.keys(slot).length === 0 && direction >= 8
+    && (prototype.type === "straight-rail" || prototype.type === "half-diagonal-rail")) {
+    bodyDirection = direction - 8;
+  }
+  const key = railCompass[bodyDirection / 2];
   for (const other of railCompass) {
     if (other !== key && Object.hasOwn(pictures, other)) excluded.push({path: "pictures." + other, reason: "direction"});
   }
   if (Object.hasOwn(pictures, "rail_endings")) excluded.push({path: "pictures.rail_endings", reason: "connections"});
   if (Object.hasOwn(pictures, "segment_visualisation_endings")) excluded.push({path: "pictures.segment_visualisation_endings", reason: "interface"});
 
-  const body = pictures[key];
-  if (!body || typeof body !== "object" || Array.isArray(body)) {
-    return {layers, bounds: null, gaps: [{path: "pictures." + key, reason: "missing-direction"}], excluded};
+  const body = invalidAlias || !Object.hasOwn(pictures, key) ? undefined : pictures[key];
+  if (invalidAlias || !body || typeof body !== "object" || Array.isArray(body) || Object.hasOwn(body, "alias")) {
+    return {layers, bounds: null, gaps: [{path: "pictures." + requestedKey, reason: "missing-direction"}], excluded};
+  }
+  if (Object.keys(body).length === 0) {
+    return {layers, bounds: null, gaps: [{path: `pictures.${key}.metals`, reason: "missing-graphics"}], excluded};
   }
   if (Object.hasOwn(body, "segment_visualisation_middle")) {
     excluded.push({path: `pictures.${key}.segment_visualisation_middle`, reason: "interface"});

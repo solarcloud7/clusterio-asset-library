@@ -264,6 +264,46 @@ test("groundRailLayers returns normalized MachineLayer descriptors and explicit 
   assert.equal(groundRailLayers(proto, {direction: 0, columns1: uniformColumns(5)}).gaps[0].reason, "invalid-frame");
   assert.equal(groundRailLayers(proto, {direction: 2}).gaps[0].reason, "missing-direction");
   assert.equal(groundRailLayers(proto, /** @type {any} */ ({direction: 1})).gaps[0].reason, "invalid-direction");
+
+  // Empty reverse slots fold via direction - 8 on straight-rail and half-diagonal-rail.
+  const foldedStraight = {...proto, pictures: {...proto.pictures, south: {}}};
+  const straightSouth = groundRailLayers(foldedStraight, {direction: 8});
+  assert.deepEqual(straightSouth.gaps, []);
+  assert.equal(straightSouth.layers.length, 5);
+  assert.equal(straightSouth.layers[4].path, "pictures.north.metals");
+
+  const halfDiag = {
+    type: "half-diagonal-rail",
+    name: "half-diagonal-rail",
+    pictures: {render_layers: proto.pictures.render_layers, northeast: {metals: sheet("hd-ne")}, southwest: {}},
+  };
+  const hdSw = groundRailLayers(halfDiag, {direction: 10});
+  assert.deepEqual(hdSw.gaps, []);
+  assert.equal(hdSw.layers[0].filename, "__base__/graphics/hd-ne.png");
+
+  // Explicit {alias: "north"} resolves to north; chained or non-even aliases fail loudly.
+  const aliased = {...proto, pictures: {...proto.pictures, south: {alias: "north"}, west: {alias: "south"}, northwest: {alias: "north-northeast"}}};
+  const aliasedSouth = groundRailLayers(aliased, {direction: 8});
+  assert.deepEqual(aliasedSouth.gaps, []);
+  assert.equal(aliasedSouth.layers[4].path, "pictures.north.metals");
+  assert.equal(groundRailLayers(aliased, {direction: 12}).gaps[0].reason, "missing-direction");
+  assert.equal(groundRailLayers(aliased, {direction: 14}).gaps[0].reason, "missing-direction");
+
+  // Concrete modded reverse row wins over north.
+  const moddedReverse = {...proto, pictures: {...proto.pictures, south: {metals: sheet("mod-south")}}};
+  const moddedSouth = groundRailLayers(moddedReverse, {direction: 8});
+  assert.deepEqual(moddedSouth.gaps, []);
+  assert.equal(moddedSouth.layers[0].filename, "__base__/graphics/mod-south.png");
+
+  // Empty curved-rail slot must NOT fold back and must report missing-graphics.
+  const curvedEmpty = {
+    type: "curved-rail-a",
+    name: "curved-rail-a",
+    pictures: {render_layers: proto.pictures.render_layers, north: {metals: sheet("ca-n")}, south: {}},
+  };
+  const curvedSouth = groundRailLayers(curvedEmpty, {direction: 8});
+  assert.deepEqual(curvedSouth.layers, []);
+  assert.equal(curvedSouth.gaps[0].reason, "missing-graphics");
 });
 
 test("the published file stands alone", async () => {
