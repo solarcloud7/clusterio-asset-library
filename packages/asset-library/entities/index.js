@@ -5,6 +5,7 @@ import {machineDirections, machinePicture} from "../machines/index.js";
 import {hasArt, leftovers} from "../machines/leftovers.js";
 import {drawing, flag, optionGaps} from "../machines/options.js";
 import {entityOrder} from "../machines/order.js";
+import {pipePictures} from "../pipes/index.js";
 import {
   cardinalDirections,
   createCollector,
@@ -62,6 +63,11 @@ const specializedTypes = new Set([
   "inserter",
   "cargo-landing-pad",
   "cargo-bay",
+  "transport-belt",
+  "underground-belt",
+  "splitter",
+  "pipe",
+  "infinity-pipe",
 ]);
 
 const commonIndirectExclusions = [
@@ -71,6 +77,8 @@ const commonIndirectExclusions = [
   ["water_reflection", "reflection"],
   ["radius_visualisation_picture", "interface"],
   ["placeable_position_visualization", "interface"],
+  ["visualization", "interface"],
+  ["disabled_visualization", "interface"],
   ["circuit_connector", "connections"],
   ["circuit_connector_flipped", "connections"],
   ["fluid_box", "connections"],
@@ -123,6 +131,7 @@ function genericArtworkField(proto) {
   }
   if (proto.sprites) return {key: "sprites", node: proto.sprites, variationList: false};
   if (proto.animation) return {key: "animation", node: proto.animation, variationList: false, frame: 0};
+  if (proto.animations && proto.type === "valve") return {key: "animations", node: proto.animations, variationList: false, frame: 0};
   return null;
 }
 
@@ -147,6 +156,8 @@ export function entityDirections(prototype) {
     case "cargo-landing-pad":
     case "cargo-bay":
     case "wall":
+    case "pipe":
+    case "infinity-pipe":
       return [0];
     case "arithmetic-combinator":
     case "decider-combinator":
@@ -159,6 +170,9 @@ export function entityDirections(prototype) {
     case "train-stop":
     case "inserter":
     case "electric-pole":
+    case "transport-belt":
+    case "underground-belt":
+    case "splitter":
       return cardinalDirections;
     case "construction-robot":
     case "logistic-robot":
@@ -197,8 +211,41 @@ const entityOptionRules = {
   variation: [natural, "invalid-frame"],
   frame: [natural, "invalid-frame"],
   ghost: [flag, "invalid-flag"],
+  pipePicture: [value => typeof value === "string" && pipePictures.includes(/** @type {any} */ (value)), "invalid-state"],
   connections: [value => value !== null && typeof value === "object" && !Array.isArray(value), "invalid-connections"],
 };
+
+const beltSideByDir = {0: "north", 4: "east", 8: "south", 12: "west"};
+const beltDefaultRow1 = {east: 1, west: 2, north: 3, south: 4};
+
+function visitBeltAnimationSet(c, set, direction, frame, path, renderLayer = "transport-belt") {
+  if (!record(set) || !record(set.animation_set)) return c.gap(path, "missing-graphics");
+  const side = beltSideByDir[direction] ?? "north";
+  const rawIndex = Object.hasOwn(set, `${side}_index`) ? set[`${side}_index`] : beltDefaultRow1[side];
+  if (!Number.isSafeInteger(rawIndex) || rawIndex < 1) return c.gap(`${path}.${side}_index`, "invalid-geometry");
+  const row0 = rawIndex - 1;
+  const anim = set.animation_set;
+  const layers = Array.isArray(anim.layers) ? anim.layers : [anim];
+  for (let i = 0; i < layers.length; i++) {
+    const layer = layers[i];
+    const layerPath = Array.isArray(anim.layers) ? `${path}.animation_set.layers[${i}]` : `${path}.animation_set`;
+    if (!record(layer)) { c.gap(layerPath, "unsupported-layer"); continue; }
+    const [, sh] = Array.isArray(layer.size) ? layer.size : [layer.size, layer.size];
+    const h = layer.height ?? sh;
+    const dirCount = layer.direction_count ?? 1;
+    if (!Number.isFinite(h) || h <= 0 || row0 >= dirCount) {
+      c.gap(layerPath, "invalid-geometry");
+      continue;
+    }
+    const rowSprite = {...layer, direction_count: 1, y: (layer.y ?? 0) + row0 * h};
+    c.place(rowSprite, layerPath, {frame, renderLayer});
+  }
+  for (const extra of ["belt_reader", "frozen_patch"]) {
+    if (Object.hasOwn(set, extra) && hasArt(set[extra])) {
+      c.exclude(`${path}.${extra}`, extra === "frozen_patch" ? "frozen" : "interface");
+    }
+  }
+}
 
 function selectEntity(proto, options) {
   const optGaps = optionGaps(options, entityOptionRules);
@@ -474,6 +521,66 @@ function selectEntity(proto, options) {
         ["platform_frozen", "frozen"],
       ]);
       break;
+    case "transport-belt":
+      visitBeltAnimationSet(c, proto.belt_animation_set, direction, frame, "belt_animation_set");
+      excludeIfArt(proto, c, [["connector_frame_sprites", "connections"]]);
+      break;
+    case "underground-belt":
+      if (proto.belt_animation_set) {
+        visitBeltAnimationSet(c, proto.belt_animation_set, direction, frame, "belt_animation_set", "transport-belt");
+      }
+      if (record(proto.structure)) {
+        if (proto.structure.back_patch) c.visit(proto.structure.back_patch, "structure.back_patch", {renderLayer: "lower-object", order: 0});
+        if (proto.structure.direction_in) c.visit(proto.structure.direction_in, "structure.direction_in", {renderLayer: "object", order: 1});
+        else c.gap("structure.direction_in", "missing-graphics");
+        if (proto.structure.front_patch) c.visit(proto.structure.front_patch, "structure.front_patch", {renderLayer: "object", order: 2});
+        for (const k of ["direction_out", "direction_in_side_loading", "direction_out_side_loading", "frozen_patch_in", "frozen_patch_out"]) {
+          if (Object.hasOwn(proto.structure, k) && hasArt(proto.structure[k])) {
+            c.exclude(`structure.${k}`, k.includes("frozen") ? "frozen" : "state");
+          }
+        }
+      } else {
+        c.gap("structure", "missing-graphics");
+      }
+      excludeIfArt(proto, c, [["underground_sprite", "interface"]]);
+      break;
+    case "splitter":
+      if (proto.structure_patch) {
+        c.visit(proto.structure_patch, "structure_patch", {renderLayer: "lower-object", frame: 0, order: 0});
+      }
+      if (proto.structure) {
+        c.visit(proto.structure, "structure", {renderLayer: "object", frame: 0, order: 1});
+      } else {
+        c.gap("structure", "missing-graphics");
+      }
+      excludeIfArt(proto, c, [
+        ["belt_animation_set", "connections"],
+        ["structure_patch_frozen", "frozen"],
+        ["structure_frozen", "frozen"],
+      ]);
+      break;
+    case "pipe":
+    case "infinity-pipe": {
+      const picKey = options.pipePicture ?? "straight_vertical_single";
+      if (!record(proto.pictures)) {
+        c.gap("pictures", "missing-graphics");
+        break;
+      }
+      if (!proto.pictures[picKey]) {
+        c.gap(`pictures.${picKey}`, "missing-graphics");
+        break;
+      }
+      c.visit(proto.pictures[picKey], `pictures.${picKey}`);
+      for (const k of Object.keys(proto.pictures)) {
+        if (k === picKey || !hasArt(proto.pictures[k])) continue;
+        const reason = k.includes("visualization") ? "interface"
+          : k.endsWith("_frozen") ? "frozen"
+          : (k.includes("flow") || k.includes("background")) ? "fluid"
+          : "connections";
+        c.exclude(`pictures.${k}`, reason);
+      }
+      break;
+    }
     case "cargo-landing-pad":
     case "cargo-bay":
       if (record(proto.graphics_set)) {

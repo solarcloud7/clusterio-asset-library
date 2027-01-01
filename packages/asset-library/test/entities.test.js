@@ -427,3 +427,113 @@ test("verifyRenderedImage rejects bad dimensions/length and allows empty icons u
     await rm(cacheDir, {recursive: true, force: true});
   }
 });
+
+test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pipe-to-ground visualizations, and valve animations", () => {
+  const belt = {
+    type: "transport-belt",
+    name: "transport-belt",
+    belt_animation_set: {
+      animation_set: {filename: "__base__/belt.png", size: 128, frame_count: 16, direction_count: 20, scale: 0.5},
+      belt_reader: {filename: "__base__/reader.png", width: 64, height: 64},
+    },
+    connector_frame_sprites: {filename: "__base__/conn.png", width: 64, height: 64},
+  };
+  assert.deepEqual(entityDirections(belt), [0, 4, 8, 12]);
+  assert.deepEqual([0, 4, 8, 12].map(d => entityPicture(belt, {direction: d}).layers[0].region.top), [256, 0, 384, 128]);
+  assert.deepEqual(entityPicture(belt, {direction: 0}).gaps, []);
+
+  // Custom row index override on belt_animation_set.
+  const customBelt = {
+    ...belt,
+    belt_animation_set: {...belt.belt_animation_set, north_index: 6},
+  };
+  assert.equal(entityPicture(customBelt, {direction: 0}).layers[0].region.top, 5 * 128);
+
+  const ug = {
+    type: "underground-belt",
+    name: "underground-belt",
+    belt_animation_set: belt.belt_animation_set,
+    structure: {
+      direction_in: {sheet: {filename: "__base__/ug.png", width: 192, height: 192, y: 192, scale: 0.5}},
+      direction_out: {sheet: {filename: "__base__/ug.png", width: 192, height: 192, y: 0, scale: 0.5}},
+    },
+    underground_sprite: {filename: "__base__/arrow.png", width: 64, height: 64},
+  };
+  assert.deepEqual(entityDirections(ug), [0, 4, 8, 12]);
+  const ugEast = entityPicture(ug, {direction: 4});
+  assert.deepEqual(ugEast.gaps, []);
+  assert.equal(ugEast.layers.length, 2);
+  assert.equal(ugEast.layers[0].renderLayer, "transport-belt");
+  assert.equal(ugEast.layers[1].renderLayer, "object");
+  assert.equal(ugEast.layers[1].region.left, 192);
+
+  const splitter = {
+    type: "splitter",
+    name: "splitter",
+    belt_animation_set: belt.belt_animation_set,
+    structure: {
+      north: {filename: "__base__/sp-n.png", width: 160, height: 70, frame_count: 32, line_length: 8, scale: 0.5},
+      east: {filename: "__base__/sp-e.png", width: 90, height: 84, frame_count: 32, line_length: 8, scale: 0.5},
+      south: {filename: "__base__/sp-s.png", width: 164, height: 64, frame_count: 32, line_length: 8, scale: 0.5},
+      west: {filename: "__base__/sp-w.png", width: 90, height: 86, frame_count: 32, line_length: 8, scale: 0.5},
+    },
+    structure_patch: {
+      north: {filename: "__core__/empty.png", width: 1, height: 1},
+      east: {filename: "__base__/spp-e.png", width: 90, height: 104, frame_count: 32, line_length: 8, scale: 0.5},
+      south: {filename: "__core__/empty.png", width: 1, height: 1},
+      west: {filename: "__base__/spp-w.png", width: 90, height: 96, frame_count: 32, line_length: 8, scale: 0.5},
+    },
+  };
+  assert.deepEqual(entityDirections(splitter), [0, 4, 8, 12]);
+  const spNorth = entityPicture(splitter, {direction: 0});
+  assert.deepEqual(spNorth.gaps, []);
+  assert.equal(spNorth.layers.length, 2);
+  assert.equal(spNorth.layers[1].filename, "__base__/sp-n.png");
+
+  const pipe = {
+    type: "pipe",
+    name: "pipe",
+    pictures: {
+      straight_vertical_single: {filename: "__base__/p-single.png", width: 160, height: 160, scale: 0.5},
+      cross: {filename: "__base__/p-cross.png", width: 128, height: 128, scale: 0.5},
+      straight_vertical_visualization: {filename: "__base__/p-vis.png", width: 64, height: 64},
+    },
+  };
+  assert.deepEqual(entityDirections(pipe), [0]);
+  assert.equal(entityPicture(pipe).layers[0].filename, "__base__/p-single.png");
+  assert.deepEqual(entityPicture(pipe).gaps, []);
+  assert.equal(entityPicture(pipe, {pipePicture: "cross"}).layers[0].filename, "__base__/p-cross.png");
+  assert.equal(entityPicture(pipe, /** @type {any} */ ({pipePicture: "bogus"})).gaps[0].reason, "invalid-state");
+
+  const duct = {
+    type: "pipe-to-ground",
+    name: "duct-underground",
+    pictures: {
+      north: {filename: "__mod__/d-n.png", width: 64, height: 64, scale: 0.5},
+      east: {filename: "__mod__/d-e.png", width: 64, height: 64, scale: 0.5},
+      south: {filename: "__mod__/d-s.png", width: 64, height: 64, scale: 0.5},
+      west: {filename: "__mod__/d-w.png", width: 64, height: 64, scale: 0.5},
+    },
+    visualization: {north: {filename: "__mod__/v.png", width: 64, height: 64}},
+    disabled_visualization: {north: {filename: "__mod__/dv.png", width: 64, height: 64}},
+  };
+  const ductPic = entityPicture(duct, {direction: 0});
+  assert.deepEqual(ductPic.gaps, []);
+  assert.ok(ductPic.excluded.some(e => e.path === "visualization" && e.reason === "interface"));
+  assert.ok(ductPic.excluded.some(e => e.path === "disabled_visualization" && e.reason === "interface"));
+
+  const valve = {
+    type: "valve",
+    name: "check-valve",
+    animations: {
+      north: {filename: "__mod__/v-n.png", width: 64, height: 64, frame_count: 1, scale: 0.5},
+      east: {filename: "__mod__/v-e.png", width: 64, height: 64, frame_count: 1, scale: 0.5},
+      south: {filename: "__mod__/v-s.png", width: 64, height: 64, frame_count: 1, scale: 0.5},
+      west: {filename: "__mod__/v-w.png", width: 64, height: 64, frame_count: 1, scale: 0.5},
+    },
+  };
+  assert.deepEqual(entityDirections(valve), [0, 4, 8, 12]);
+  const valveEast = entityPicture(valve, {direction: 4});
+  assert.deepEqual(valveEast.gaps, []);
+  assert.equal(valveEast.layers[0].filename, "__mod__/v-e.png");
+});

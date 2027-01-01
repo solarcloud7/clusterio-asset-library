@@ -1,4 +1,5 @@
 import type {MachineLayer, MachineOptions, MachinePicture} from "../machines/index.js";
+import type {PipePicture} from "../pipes/index.js";
 
 /** Schema version for the unified entity picture selector. */
 export declare const entityRuleVersion: 1;
@@ -10,6 +11,8 @@ export interface EntityOptions extends Omit<MachineOptions, "direction"> {
   direction?: EntityDirection;
   /** Zero-based variation index for multi-variation static sprites such as walls. */
   variation?: number;
+  /** Connection picture key for static pipe prototypes (defaults to "straight_vertical_single"). */
+  pipePicture?: PipePicture;
 }
 
 /** Determine the canonical direction list to inspect for a prototype. */
