@@ -566,19 +566,37 @@ test("find the pack's items by name and picture", {timeout: 60_000}, async t => 
     await dialog.getByRole("img").first().waitFor();
     await opened();
     const {snapshot, pack} = replies.findLast(reply => reply.snapshot), {length} = replies;
-    // The plugin's own library gets another address at each start. For the controller, this is one as well.
-    f.fields["asset_library.service_url"] += "/";
-    await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
-    await f.available();
+    // Hold the background reload reply in flight so the modal must survive the interim state deterministically.
+    const reloadStarted = Promise.withResolvers(), holdReload = Promise.withResolvers();
+    let held = false;
+    bridge = async data => {
+      if (!held && data.action === "items" && !data.snapshot) {
+        held = true;
+        reloadStarted.resolve();
+        await holdReload.promise;
+      }
+      return direct(data);
+    };
+    try {
+      // The plugin's own library gets another address at each start. For the controller, this is one as well.
+      f.fields["asset_library.service_url"] += "/";
+      await f.hooks.controllerConfigFieldChanged.invoke("asset_library.service_url");
+      await f.available();
+      await reloadStarted.promise;
+      assert.equal(await dialog.isVisible(), true);
+      assert.equal(await fact("name"), "iron-plate");
+      assert.equal(await page.evaluate(() => Boolean(document.querySelector("[role=dialog]")?.contains(document.activeElement))), true);
+    } finally {
+      bridge = direct;
+      holdReload.resolve();
+    }
     const again = () => replies.slice(length).find(reply => reply.snapshot);
     await t.waitFor(() => assert.ok(again()), {timeout: 5_000});
     assert.notEqual(again().snapshot, snapshot);
     assert.equal(again().pack.revision, pack.revision);
     await dialog.getByRole("img").first().waitFor();
     assert.equal(await fact("name"), "iron-plate");
-    // The background list reload remounts ItemDetails while keeping the modal open, which can drop activeElement.
-    await dialog.getByRole("button", {name: "Close"}).click();
-    await dialog.waitFor({state: "detached"});
+    await close();
     await tile("iron-plate Item").locator("img").waitFor();
     assert.equal(await items.getByText("The pack changed").count(), 0);
   });
