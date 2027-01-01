@@ -1,27 +1,28 @@
-# Factorio Asset Library
+# Clusterio Asset Library
 
-Give downstream applications, renderers, bots and standalone tools the original Factorio artwork, resolved icons and prepared layers they need. One independent service retains the source files, resolves each pack's definitions with Factorio, and shares image work across all connected clients. Clusterio supplies pack selections through an optional controller plugin.
+[![GitHub Release](https://img.shields.io/github/v/release/solarcloud7/clusterio-asset-library?label=Release)](https://github.com/solarcloud7/clusterio-asset-library/releases)
+[![Plugin Downloads](https://img.shields.io/npm/dm/%40solarcloud7%2Fclusterio-asset-library-plugin?label=Plugin%20downloads)](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library-plugin)
+[![Library Downloads](https://img.shields.io/npm/dm/%40solarcloud7%2Fclusterio-asset-library?label=Library%20downloads)](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library)
 
-Start with the [architecture overview](docs/architecture/README.md#what-runs-where) or follow an asset through the [diagram guide](docs/architecture/diagrams.md).
+[![Last Commit](https://img.shields.io/github/last-commit/solarcloud7/clusterio-asset-library?label=Last%20commit)](https://github.com/solarcloud7/clusterio-asset-library/commits/main)
+[![CI Status](https://img.shields.io/github/actions/workflow/status/solarcloud7/clusterio-asset-library/ci.yml?branch=main&label=Tests)](https://github.com/solarcloud7/clusterio-asset-library/actions/workflows/ci.yml)
 
-| Workspace | Responsibility |
-|---|---|
-| [service](packages/service) | Standalone asset service (`@solarcloud7/factorio-asset-service`), source registration, storage, definitions, coverage, frame selection and image processing |
-| [asset-library](packages/asset-library) | Shared reader library (`@solarcloud7/clusterio-asset-library`), service client and offline APIs |
-| [plugin](packages/plugin) | Clusterio controller plugin (`@solarcloud7/clusterio-asset-library-plugin`), configuration and management commands |
-| [capture](packages/capture) | Private, independent Factorio reference captures |
+Share verified Factorio icons, entity/sprite layer selections, and original textures across Clusterio plugins, renderers, bots, and offline tools. Run the standalone Factorio asset service (embedded in Clusterio or separately) or use the offline SDK and zero-import browser selectors directly.
 
-## Use it with Clusterio
+## Workspace Packages
 
-Install the plugin on the controller and follow the steps on its [Asset Library page](docs/clusterio.md#setup). The plugin runs the library by itself, without another container.
+All three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`). `packages/capture` stays private and is scheduled to move out of this repository.
 
-## Run the service separately
+| Workspace | Package | Responsibility |
+| --- | --- | --- |
+| [asset-library](packages/asset-library) | `@solarcloud7/clusterio-asset-library` | Service client, Clusterio bridge, pure browser selectors (`./entities`, `./machines`, `./belts`, `./pipes`, `./natural`, `./vehicles`, `./rails*`), offline layer renderer (`./offline`), test kit (`./testing`) |
+| [service](packages/service) | `@solarcloud7/factorio-asset-service` | Standalone Factorio asset service: source acquisition, CAS store, definition resolution, rail probes, and on-demand image cache |
+| [plugin](packages/plugin) | `@solarcloud7/clusterio-asset-library-plugin` | Clusterio controller plugin (`asset_library`): embeds the service (or connects remotely), per-instance exports, `/asset-library` dashboard |
+| [capture](packages/capture) | `@solarcloud7/clusterio-capture` (private) | Independent offline Factorio reference captures for renderer verification |
 
-Use Node 24 and the workspace's pinned pnpm. Run `pnpm install --frozen-lockfile`. Keep data and secrets outside the checkout. [Register a trusted full client and import a pack](docs/service.md) before starting `pnpm service serve`. Alternatively, [configure the Clusterio controller](docs/clusterio.md) to supply its selection and missing mod archives.
+## Quickstart
 
-The service acquires all source files, even for applications nobody has installed yet. A pack is ready after at least one need has been checked and all required inputs are covered. With no checked needs it is `resolved`. A single missing layer leaves other verified artwork available. No catalog render is required for readiness.
-
-## Use a pack from any Node application
+### Live Service Client (Node 24)
 
 ```js
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
@@ -31,54 +32,33 @@ const client = AssetLibrary.connectService({
   token: process.env.FACTORIO_ASSET_READ_TOKEN,
 });
 try {
-  const pack = client.forPack("clusterio.default"); // Or client.principal() for "default".
-  const snapshot = await pack.snapshot();
+  const snapshot = await client.forPack("clusterio.default").snapshot();
   const plate = await snapshot.getIcon({category: "item", name: "iron-plate"});
   const png = await plate?.toPNG();
-  // A current-selection action needs a fresh check. An old render can finish without it.
   await snapshot.assertCurrent();
 } finally {
   await client.close();
 }
 ```
 
-Use [batches and individual layers](docs/consumers/service-client.md) to keep state selection in the library. The [v1 contract](contracts/README.md) and [public types](packages/asset-library/client/remote.d.ts) cover requests, status, requirements and image metadata. The client verifies bytes on first use and caches by content identity.
+### Offline Selectors & Layer Renderer
 
-## Use the cluster catalog
+Select static entity layers with zero Node imports via `@solarcloud7/clusterio-asset-library/entities` (or family selectors under `./machines`, `./belts`, `./pipes`, `./natural`, `./vehicles`, `./rails*`) and composite verified PNGs offline with `createLayerRenderer` from `@solarcloud7/clusterio-asset-library/offline` and `AssetLibrary.openSources(roots)`. See [Selectors and Offline Rendering](docs/selectors.md).
 
-Existing controller consumers can continue using `await AssetLibrary.connect(context)` with the matching workspace client. Its `principal()`, `forInstance(id)` and `forPack(id)` retain the principal-only behavior and synchronous stale checks. The plugin exposes a service-backed selection. Upgrade the client and plugin together. Clusterio's own export remains independent and can still process overlapping art when separately requested.
+## Documentation
 
-## Export an entire mod pack
+- [Architecture](docs/architecture.md) — packages, live service vs. offline modes, CAS storage, definition resolution, and recovery
+- [Selectors and Offline Rendering](docs/selectors.md) — `./entities`, `./machines`, `./belts`, `./pipes`, `./natural`, `./vehicles`, `./rails*`, and `./offline`
+- [Run the Standalone Service](docs/service.md) — client registration, `factorio.com` downloads, credentials, and CLI
+- [Clusterio Controller Integration](docs/clusterio.md) — embedded service, Docker volumes, permissions, and `/asset-library`
+- [Consumer Guides](docs/consumers/README.md) — service client, controller integration, error codes, and testing
+- [v1 Wire Contract](contracts/README.md) — HTTP endpoints, SSE events, error codes, and icon size limits
+- [Publishing & Releases](docs/publishing.md) — `@canary`, `@beta`, and `@latest` release workflow
+- [Reference Captures](docs/shared-capture.md) — offline verification captures and viewer
 
-For an explicit offline compatibility build, save a file such as `.local/pack.json` with paths relative to the file. This example uses only the base game.
+## Verify a Candidate
 
-```json
-{
-  "packId": 42,
-  "game": "2.1.25",
-  "mods": [{"name": "base", "version": "2.1.25"}],
-  "roots": {"core": "/game/data/core", "base": "/game/data/base"},
-  "cacheDirectory": "graphics-cache"
-}
-```
-
-```sh
-pnpm export-pack .local/pack.json .local/publication
-```
-
-Provide a full matching client. Include the enabled built-ins and all required mod dependencies. External entries require an exact version, a `sha1` and a ZIP path in `roots`. Optional `settings` points to a matching `mod-settings.dat`. Optional `executable` selects the client binary. The command prints the revision, resolved identity and cache statistics. Keep private game files, outputs and caches outside source control.
-
-`AssetLibrary.buildFromGame` runs the same workflow in code. `AssetLibrary.resolveDefinitions` returns the resolved prototypes and dump path. Use `AssetLibrary.openSources(roots)` to read full original texture strips on a machine with the matching files. This produces a local catalog for tools that still need a file-based interchange. Service imports never invoke this command.
-
-## Verify a candidate
-
-- `pnpm test` checks public types, standalone operation, contracts, image work, offline compatibility and the controller path. The standalone and controller suites also run as `pnpm test:standalone` and `pnpm test:controller`.
-- `pnpm run test:package` builds all four packages, loads the plugin bundle and exercises installed archives in isolation. Only the public library is a release candidate.
-- `pnpm run test:browser` opens the plugin's pages and the rail rules in a real browser. Install it once from `packages/plugin` with `npx playwright install --only-shell chromium`.
-- `pnpm run test:artwork /game/data` runs the [stock Space Age check](test/end-to-end/real-artwork.mjs) with Clusterio imports blocked. It imports a clean installation, checks every supported rail and signal state, compares region pixels with source files, downloads the icons and repeats the requests with a second client.
-- `pnpm run test:principal /game/data` runs the [optional real-client check](packages/plugin/test/real-principal.mjs) with a clean full installation and a generated mod. It checks an icon override, an old pinned reader, original PNG bytes, processing reuse and parity with a separate ZIP-based Factorio run. Append `/mods` to test a trusted staged pack instead. Supply `mod-list.json` and the exact versions and archives of all enabled mods and dependencies.
-- `CHAT_RELAY_CHECKOUT` enables the optional paired [controller consumer checks](docs/consumers/chat-relay.md). `pnpm run test:relay` requires the trusted consumer checkout.
-- [Reference capture](docs/shared-capture.md) tests rendered scenes separately. An ordinary asset lookup never starts a capture.
-- [Capture viewer](docs/shared-capture.md#inspect-saved-captures) compares saved scenes and application renders offline or in the dashboard.
-
-See [icon selection](docs/graphics.md), [consumer guides](docs/consumers/README.md) and [release checks](docs/publishing.md).
+- `pnpm test` — lint, TypeScript contract checks, standalone suite (`pnpm run test:standalone`), and controller suite (`pnpm run test:controller`).
+- `pnpm run test:package` — packs all three public lockstep packages, builds the plugin bundle, and exercises installed tarballs in isolation.
+- `pnpm run test:browser` — runs Playwright checks for the plugin dashboard and browser selectors (install Chromium once from `packages/plugin` with `npx playwright install --only-shell chromium`).
+- `pnpm run test:artwork /game/data` and `pnpm run test:principal /game/data` — optional real-client verification against a clean full Factorio installation.

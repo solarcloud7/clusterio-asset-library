@@ -45,9 +45,9 @@ Opening a preview or reading a message never starts an export. The [consumer con
 
 The [controller plugin](../clusterio.md) follows the default pack. The [independent service](../service.md) verifies retained files, resolves the definitions and prepares artwork on request. Clusterio's standard export is outside this path.
 
-The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](service-client.md#icons-and-visual-digests) and [snapshot guards](../architecture/10-revisions.md#before-an-external-action).
+The client and plugin in this workspace support the existing synchronous controller guard. Direct service snapshots support long reads and require an asynchronous freshness check before a current-selection action. See the [service examples](service-client.md#icons-and-visual-digests) and [revisions and recovery](../architecture.md#revisions-and-recovery).
 
-The provider contract covers the calls routed through it. Whether every consumer view uses those calls depends on the caller. Separately, a manual Clusterio export or a consumer crop can repeat [work outside the service](../architecture/08-processing.md#where-work-can-repeat).
+The provider contract covers the calls routed through it. Whether every consumer view uses those calls depends on the caller. Separately, a manual Clusterio export or a consumer crop can repeat [image work outside the service](../architecture.md#source-acquisition-and-storage).
 
 ## Controller contract
 
@@ -93,11 +93,10 @@ pnpm install --frozen-lockfile
 pnpm exec vitest run test/lib/graphicsContract.test.ts
 ```
 
-A two-plugin integration test uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](../clusterio.md#setup). In PowerShell at the consumer root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
+A two-plugin integration test uses the Asset Library plugin and fixture generator. Prepare both checkouts and build the plugin as described in [setup](../clusterio.md#setup). From the consumer root, set `GRAPHICS_CHECKOUT` to the absolute path of the Asset Library checkout.
 
-```powershell
-$env:GRAPHICS_CHECKOUT = 'C:\path\to\clusterio-asset-library'
-pnpm run test:graphics
+```sh
+GRAPHICS_CHECKOUT=/path/to/clusterio-asset-library pnpm run test:graphics
 ```
 
 The command builds the consumer, regenerates and compares the fixture, runs the consumer contracts and validates both controller plugins over a virtual link. It checks publication withdrawal, pack deletion and independence from Clusterio’s icon files.

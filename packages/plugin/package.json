@@ -1,6 +1,6 @@
 {
   "name": "@solarcloud7/clusterio-asset-library-plugin",
-  "description": "Controller integration for the independent Factorio Asset Library service.",
+  "description": "Clusterio controller integration for the Clusterio Asset Library.",
   "version": "0.10.1",
   "type": "module",
   "main": "index.js",

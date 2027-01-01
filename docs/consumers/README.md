@@ -2,7 +2,7 @@
 
 Start with the image your application needs. A gateway button needs one planet icon. A moving train needs the correct frame from a texture. Both can use the Asset Library without knowing how to unpack a Factorio mod.
 
-[What Clusterio already provides](../graphics.md) · [Why a separate plugin?](../graphics.md#why-keep-this-separate-from-clusterio) · [Client data requirements](../graphics.md#do-i-need-a-game-client-instead-of-the-server) · [Add a consumer](integrating.md)
+[Architecture](../architecture.md) · [Selectors & Offline Rendering](../selectors.md) · [v1 Wire Contract](../../contracts/README.md) · [Add a consumer](integrating.md)
 
 ## Service integrations
 
@@ -10,11 +10,9 @@ Start with the image your application needs. A gateway button needs one planet i
 
 ## Which path fits?
 
-[One package](../../packages/asset-library/README.md) provides both paths. Use a pack to look up an icon by name. Use a source to read the full texture for a renderer. Both give you the same image methods.
+[One package](../../packages/asset-library/README.md) provides both paths. Use a pack to look up an icon by name. Use a source or offline selector to read full textures and layer rectangles for a renderer. Both expose the same image methods (`width`, `height`, `source`, `toPNG()`, `toRGBA()`).
 
-![Choose a named icon from a controller pack or catalog, or a complete texture from the original files. Both expose dimensions, PNG and RGBA.](../images/consumer-choice.svg)
-
-**Who manages the spritesheets?** An offline tool opens a catalog directory and decides when to reload it. The controller bridge tracks the service selection and invalidates stale approvals. See [how to choose a reader](integrating.md#choose-a-reader).
+**Who manages the spritesheets?** An offline tool opens a catalog directory or uses `createLayerRenderer` and decides when to reload. The controller bridge tracks the service selection and invalidates stale approvals. See [how to choose a reader](integrating.md#choose-a-reader).
 
 The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 icon uses 16,384 bytes in RGBA and the 256 × 64 strip uses 65,536. PNG sizes vary with artwork and compression.
 
@@ -25,10 +23,9 @@ The examples measure the encoded PNG returned by `toPNG()`. The same 64 × 64 ic
 | --- | --- | --- | --- |
 | [Icon consumer](chat-relay.md) | Controller | Named icons, inventory and visual digests | Permissions, badges, review and external emoji IDs |
 | [Map renderer](atlas.md) | Offline tools and map viewer | Verified textures, shared picture selectors and layer ordering | Scene facts, connectivity, sheet packing, camera and drawing |
-| [Blueprint renderer](blueprints.md#native-rail-textures) | Native rail renderer | Original PNGs from installed game modules | Sprite rectangles, variations, layer order, caching and source hashes |
-| [Destination icon consumer](surface-export.md) | Example controller and web view | A pack-specific planet icon | Destination selection, authorization and display size |
+| [Direct service client](service-client.md) | Any Node 24 application | Batched icons, sprites, regions, SSE updates and verified originals | Presentation, scene state, authorization and layout |
 
-The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers used in these examples. The [terrain artwork guide](atlas/terrain.md) describes verified texture regions and proposed transition rules. The [cover icon](blueprints.md#draw-the-cover) and destination icon guides show how to integrate other consumers.
+The [published package](https://www.npmjs.com/package/@solarcloud7/clusterio-asset-library) supplies the readers and selectors used in these guides. See [Selectors and Offline Rendering](../selectors.md) for `./entities`, `./offline`, machines, belts, pipes, natural artwork, vehicles, and rails.
 
 ## What changes when a mod moves an icon?
 
