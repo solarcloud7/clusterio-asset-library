@@ -72,6 +72,50 @@ const context = {
   GITHUB_REF: "refs/heads/main", GITHUB_SHA: "a".repeat(40),
 };
 
+function topLevelAndClauses(expression) {
+  assert.equal(typeof expression, "string", "expected job-level if expression");
+  const trimmed = expression.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/, "$1");
+  const clauses = [];
+  let depth = 0, inString = false, start = 0;
+  for (let i = 0; i < trimmed.length; i++) {
+    const ch = trimmed[i];
+    if (inString) {
+      if (ch === "'") {
+        if (trimmed[i + 1] === "'") i++;
+        else inString = false;
+      }
+      continue;
+    }
+    if (ch === "'") inString = true;
+    else if (ch === "(") depth++;
+    else if (ch === ")") depth--;
+    else if (depth === 0 && trimmed.slice(i, i + 2) === "||") {
+      assert.fail(`unexpected top-level || in promotion guard: ${expression}`);
+    } else if (depth === 0 && trimmed.slice(i, i + 2) === "&&") {
+      clauses.push(trimmed.slice(start, i).trim());
+      i++;
+      start = i + 1;
+    }
+  }
+  assert.equal(depth, 0, `unbalanced parentheses in: ${expression}`);
+  assert.equal(inString, false, `unterminated string in: ${expression}`);
+  clauses.push(trimmed.slice(start).trim());
+  return clauses;
+}
+
+function assertPromotionGuard(name, job) {
+  const clauses = topLevelAndClauses(job.if);
+  assert.ok(clauses.includes("!cancelled()"), `${name} must declare job-level !cancelled()`);
+  const deps = Array.isArray(job.needs) ? job.needs : typeof job.needs === "string" ? [job.needs] : [];
+  assert.ok(deps.length > 0, `${name} must declare needs`);
+  for (const dep of deps) {
+    assert.ok(
+      clauses.includes(`needs.${dep}.result == 'success'`),
+      `${name} must check needs.${dep}.result == 'success'`,
+    );
+  }
+}
+
 test("only main dispatch can promote the tested artifact through both approvals", async () => {
   const [ci, workflow] = await Promise.all(["ci", "publish"].map(async name =>
     parse(await readFile(new URL("../.github/workflows/" + name + ".yml", import.meta.url), "utf8"))));
@@ -89,8 +133,12 @@ test("only main dispatch can promote the tested artifact through both approvals"
   assert.equal(jobs["publish-canary"].needs, "checks");
   assert.equal(jobs["publish-canary"].environment, "npm-publish");
   assert.deepEqual(jobs["publish-canary"].permissions, {contents: "read", "id-token": "write"});
-  assert.equal(jobs["plan-promotion"].if, `github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`);
+  assert.equal(
+    jobs["plan-promotion"].if,
+    `!cancelled() && needs.checks.result == 'success' && github.repository == '${context.GITHUB_REPOSITORY}' && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'`,
+  );
   assert.equal(jobs["plan-promotion"].needs, "checks");
+  assertPromotionGuard("plan-promotion", jobs["plan-promotion"]);
   const steps = ci.jobs.package.steps;
   const tested = steps.findIndex(step => step.run === "pnpm run test:package");
   assert.ok(tested >= 0 && steps.findIndex(step => step.id === "archive") > tested);
@@ -126,8 +174,8 @@ test("only main dispatch can promote the tested artifact through both approvals"
     assert.equal(gate.environment, "approve-" + channel);
     assert.equal(gate.permissions, undefined);
     assert.deepEqual(gate.needs, channel === "beta" ? "plan-promotion" : ["plan-promotion", "release-beta"]);
-    for (const job of [gate, npm, github]) {
-      assert.equal(job.if, undefined);
+    for (const [name, job] of [["approve-" + channel, gate], ["publish-" + channel, npm], ["release-" + channel, github]]) {
+      assertPromotionGuard(name, job);
       assert.equal(job["continue-on-error"], undefined);
     }
     assert.deepEqual(npm.needs, ["checks", "plan-promotion", "approve-" + channel]);

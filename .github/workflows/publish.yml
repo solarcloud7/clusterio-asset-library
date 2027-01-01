@@ -86,8 +86,11 @@ jobs:
 
   plan-promotion:
     if: >-
+      !cancelled() &&
+      needs.checks.result == 'success' &&
       github.repository == 'solarcloud7/clusterio-asset-library' &&
-      github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'
+      github.event_name == 'workflow_dispatch' &&
+      github.ref == 'refs/heads/main'
     needs: checks
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -110,6 +113,9 @@ jobs:
 
   approve-beta:
     needs: plan-promotion
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success'
     runs-on: ubuntu-latest
     environment: approve-beta
     steps:
@@ -118,6 +124,11 @@ jobs:
 
   publish-beta:
     needs: [checks, plan-promotion, approve-beta]
+    if: >-
+      !cancelled() &&
+      needs.checks.result == 'success' &&
+      needs.plan-promotion.result == 'success' &&
+      needs.approve-beta.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-publish
@@ -157,6 +168,10 @@ jobs:
 
   release-beta:
     needs: [plan-promotion, publish-beta]
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success' &&
+      needs.publish-beta.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -177,6 +192,10 @@ jobs:
 
   approve-production:
     needs: [plan-promotion, release-beta]
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success' &&
+      needs.release-beta.result == 'success'
     runs-on: ubuntu-latest
     environment: approve-production
     steps:
@@ -185,6 +204,11 @@ jobs:
 
   publish-production:
     needs: [checks, plan-promotion, approve-production]
+    if: >-
+      !cancelled() &&
+      needs.checks.result == 'success' &&
+      needs.plan-promotion.result == 'success' &&
+      needs.approve-production.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     environment: npm-publish
@@ -224,6 +248,10 @@ jobs:
 
   release-production:
     needs: [plan-promotion, publish-production]
+    if: >-
+      !cancelled() &&
+      needs.plan-promotion.result == 'success' &&
+      needs.publish-production.result == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
