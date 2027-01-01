@@ -218,7 +218,7 @@ const entityOptionRules = {
 const beltSideByDir = {0: "north", 4: "east", 8: "south", 12: "west"};
 const beltDefaultRow1 = {east: 1, west: 2, north: 3, south: 4};
 
-function visitBeltAnimationSet(c, set, direction, frame, path, renderLayer = "transport-belt") {
+function visitBeltAnimationSet(c, set, direction, path, {renderLayer = "transport-belt", offset = [0, 0], excludeExtras = true} = {}) {
   if (!record(set) || !record(set.animation_set)) return c.gap(path, "missing-graphics");
   const side = beltSideByDir[direction] ?? "north";
   const rawIndex = Object.hasOwn(set, `${side}_index`) ? set[`${side}_index`] : beltDefaultRow1[side];
@@ -230,19 +230,14 @@ function visitBeltAnimationSet(c, set, direction, frame, path, renderLayer = "tr
     const layer = layers[i];
     const layerPath = Array.isArray(anim.layers) ? `${path}.animation_set.layers[${i}]` : `${path}.animation_set`;
     if (!record(layer)) { c.gap(layerPath, "unsupported-layer"); continue; }
-    const [, sh] = Array.isArray(layer.size) ? layer.size : [layer.size, layer.size];
-    const h = layer.height ?? sh;
-    const dirCount = layer.direction_count ?? 1;
-    if (!Number.isFinite(h) || h <= 0 || row0 >= dirCount) {
-      c.gap(layerPath, "invalid-geometry");
-      continue;
-    }
-    const rowSprite = {...layer, direction_count: 1, y: (layer.y ?? 0) + row0 * h};
-    c.place(rowSprite, layerPath, {frame, renderLayer});
+    // Keep ctx.frame undefined so layer.frames retains the full animation cycle length.
+    c.place(layer, layerPath, {renderLayer, offset, rowIndex: row0});
   }
-  for (const extra of ["belt_reader", "frozen_patch"]) {
-    if (Object.hasOwn(set, extra) && hasArt(set[extra])) {
-      c.exclude(`${path}.${extra}`, extra === "frozen_patch" ? "frozen" : "interface");
+  if (excludeExtras) {
+    for (const extra of ["belt_reader", "frozen_patch"]) {
+      if (Object.hasOwn(set, extra) && hasArt(set[extra])) {
+        c.exclude(`${path}.${extra}`, extra === "frozen_patch" ? "frozen" : "interface");
+      }
     }
   }
 }
@@ -522,12 +517,12 @@ function selectEntity(proto, options) {
       ]);
       break;
     case "transport-belt":
-      visitBeltAnimationSet(c, proto.belt_animation_set, direction, frame, "belt_animation_set");
+      visitBeltAnimationSet(c, proto.belt_animation_set, direction, "belt_animation_set");
       excludeIfArt(proto, c, [["connector_frame_sprites", "connections"]]);
       break;
     case "underground-belt":
       if (proto.belt_animation_set) {
-        visitBeltAnimationSet(c, proto.belt_animation_set, direction, frame, "belt_animation_set", "transport-belt");
+        visitBeltAnimationSet(c, proto.belt_animation_set, direction, "belt_animation_set", {renderLayer: "transport-belt"});
       }
       if (record(proto.structure)) {
         if (proto.structure.back_patch) c.visit(proto.structure.back_patch, "structure.back_patch", {renderLayer: "lower-object", order: 0});
@@ -544,7 +539,21 @@ function selectEntity(proto, options) {
       }
       excludeIfArt(proto, c, [["underground_sprite", "interface"]]);
       break;
-    case "splitter":
+    case "splitter": {
+      const laneOffsets = direction === 0 || direction === 8
+        ? [[-0.5, 0], [0.5, 0]]
+        : [[0, -0.5], [0, 0.5]];
+      if (proto.belt_animation_set) {
+        for (const [i, offset] of laneOffsets.entries()) {
+          visitBeltAnimationSet(c, proto.belt_animation_set, direction, "belt_animation_set", {
+            renderLayer: "transport-belt",
+            offset,
+            excludeExtras: i === 0,
+          });
+        }
+      } else {
+        c.gap("belt_animation_set", "missing-graphics");
+      }
       if (proto.structure_patch) {
         c.visit(proto.structure_patch, "structure_patch", {renderLayer: "lower-object", frame: 0, order: 0});
       }
@@ -554,11 +563,11 @@ function selectEntity(proto, options) {
         c.gap("structure", "missing-graphics");
       }
       excludeIfArt(proto, c, [
-        ["belt_animation_set", "connections"],
         ["structure_patch_frozen", "frozen"],
         ["structure_frozen", "frozen"],
       ]);
       break;
+    }
     case "pipe":
     case "infinity-pipe": {
       const picKey = options.pipePicture ?? "straight_vertical_single";
@@ -566,11 +575,6 @@ function selectEntity(proto, options) {
         c.gap("pictures", "missing-graphics");
         break;
       }
-      if (!proto.pictures[picKey]) {
-        c.gap(`pictures.${picKey}`, "missing-graphics");
-        break;
-      }
-      c.visit(proto.pictures[picKey], `pictures.${picKey}`);
       for (const k of Object.keys(proto.pictures)) {
         if (k === picKey || !hasArt(proto.pictures[k])) continue;
         const reason = k.includes("visualization") ? "interface"
@@ -579,6 +583,11 @@ function selectEntity(proto, options) {
           : "connections";
         c.exclude(`pictures.${k}`, reason);
       }
+      if (!proto.pictures[picKey]) {
+        c.gap(`pictures.${picKey}`, "missing-graphics");
+        break;
+      }
+      c.visit(proto.pictures[picKey], `pictures.${picKey}`);
       break;
     }
     case "cargo-landing-pad":
@@ -649,9 +658,12 @@ export function entityPicture(prototype, options = {}) {
     return {layers: [], bounds: null, gaps: [{path: "ghost", reason: "unsupported-ghost"}], excluded: []};
   }
   if (shouldDelegateToMachines(prototype, options)) {
-    const {variation, ...machineOptions} = options;
+    const {variation, pipePicture, ...machineOptions} = options;
     if (variation !== undefined && !natural(variation)) {
       return {layers: [], bounds: null, gaps: [{path: "variation", reason: "invalid-frame"}], excluded: []};
+    }
+    if (pipePicture !== undefined && (typeof pipePicture !== "string" || !pipePictures.includes(/** @type {any} */ (pipePicture)))) {
+      return {layers: [], bounds: null, gaps: [{path: "pipePicture", reason: "invalid-state"}], excluded: []};
     }
     return machinePicture(prototype, machineOptions);
   }

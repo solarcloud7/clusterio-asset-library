@@ -31,12 +31,43 @@ function stripeRegion(stripes, index, sheet) {
  * Pick one frame/rotation cell from a single sprite leaf (supports filename, filenames, stripes,
  * direction_count, variation_count, frame_count, and storage-tank's `frames` sheet alias).
  */
-export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0, sheetFrame = undefined} = {}) {
+export function pickSpriteCell(sprite, {direction = 0, frame = 0, variation = 0, sheetFrame = undefined, rowIndex = undefined} = {}) {
   const dirCount = sprite.direction_count ?? 1;
   const frameCount = sprite.frame_count ?? 1;
   const sheetFrames = sprite.frames ?? (sheetFrame !== undefined ? 4 : 1);
   const variationCount = sprite.variation_count ?? 1;
   if (!positive(dirCount) || !positive(frameCount) || !positive(sheetFrames) || !positive(variationCount)) return "invalid-geometry";
+
+  if (rowIndex !== undefined) {
+    if ((sprite.run_mode ?? "forward") !== "forward" || sprite.frame_sequence) return "unsupported-layout";
+    if (!Number.isSafeInteger(rowIndex) || rowIndex < 0 || rowIndex >= dirCount) return "invalid-geometry";
+    const repeat = sprite.repeat_count ?? 1;
+    if (!positive(repeat)) return "invalid-geometry";
+    const sheet = sheetOf(sprite);
+    if (!positive(sheet.width) || !positive(sheet.height)) return "invalid-geometry";
+    const cellIndex = rowIndex * frameCount + (frame % frameCount);
+    const columns = sprite.line_length || frameCount;
+    if (!positive(columns)) return "invalid-geometry";
+    const totalFrames = frameCount * repeat;
+    if (sprite.stripes !== undefined) {
+      const picked = stripeRegion(sprite.stripes, cellIndex, sheet);
+      return picked ? {...picked, frames: totalFrames} : "invalid-stripes";
+    }
+    let filename = sprite.filename;
+    let index = cellIndex;
+    if (sprite.filenames !== undefined) {
+      const {filenames, lines_per_file: lines} = sprite;
+      if (!Array.isArray(filenames) || !positive(lines)) return "unsupported-files";
+      const perFile = columns * lines;
+      filename = filenames[Math.floor(index / perFile)];
+      index %= perFile;
+    }
+    if (typeof filename !== "string" || !filename) return "missing-file";
+    if (!Number.isSafeInteger(sheet.x) || sheet.x < 0 || !Number.isSafeInteger(sheet.y) || sheet.y < 0) return "invalid-origin";
+    const region = sheetCell(sheet, index, columns);
+    if (!Number.isSafeInteger(region.left + region.width) || !Number.isSafeInteger(region.top + region.height)) return "invalid-geometry";
+    return {filename, region, frames: totalFrames};
+  }
 
   // Non-rotated, non-sheet-frame, single-variation sprites reuse the full machine frame cropper directly.
   if (sheetFrame === undefined && dirCount === 1 && sheetFrames === 1 && variationCount === 1) {
@@ -150,6 +181,7 @@ export function createCollector({direction = 0, frame = 0, variation = 0, pixels
       frame: ctx.frame ?? frame,
       variation: ctx.variation ?? variation,
       sheetFrame: ctx.sheetFrame,
+      rowIndex: ctx.rowIndex,
     });
     if (typeof source === "string") return gap(path, source);
 

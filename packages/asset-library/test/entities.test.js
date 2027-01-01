@@ -3,6 +3,7 @@ import {mkdtemp, readdir, rm} from "node:fs/promises";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import test from "node:test";
+import {beltRegion} from "../belts/index.js";
 import {entityDirections, entityPicture, entityRuleVersion} from "../entities/index.js";
 import {hasNamedShadowSegment, isNamedShadowKey, layerRoleForPath} from "../images/layers.js";
 import {openCache, verifyRenderedImage} from "../offline/cache.js";
@@ -449,6 +450,56 @@ test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pi
   };
   assert.equal(entityPicture(customBelt, {direction: 0}).layers[0].region.top, 5 * 128);
 
+  // Check nonzero frame, full cycle length preservation, and parity with beltRegion.
+  const beltF3 = entityPicture(belt, {direction: 0, frame: 3});
+  assert.deepEqual(beltF3.gaps, []);
+  assert.equal(beltF3.layers[0].frames, 16);
+  assert.deepEqual(
+    beltF3.layers[0].region,
+    beltRegion(
+      {rows: {north: 2}, frames: 16},
+      {layout: {left: 0, top: 0, width: 128, height: 128, columns: 16, frames: 16}},
+      "north",
+      3,
+    ),
+  );
+
+  // Wrapped line_length < frame_count and nonzero position.
+  const wrappedBelt = {
+    type: "transport-belt",
+    name: "wrapped-belt",
+    belt_animation_set: {
+      animation_set: {
+        filename: "__base__/belt-wrap.png",
+        size: 64,
+        position: [64, 32],
+        frame_count: 32,
+        line_length: 16,
+        direction_count: 4,
+        scale: 0.5,
+      },
+    },
+  };
+  const wrappedN = entityPicture(wrappedBelt, {direction: 0, frame: 19});
+  assert.deepEqual(wrappedN.gaps, []);
+  assert.equal(wrappedN.layers[0].frames, 32);
+  assert.deepEqual(
+    wrappedN.layers[0].region,
+    beltRegion(
+      {rows: {north: 2}, frames: 32},
+      {layout: {left: 64, top: 32, width: 64, height: 64, columns: 16, frames: 32}},
+      "north",
+      19,
+    ),
+  );
+
+  // Out-of-range <side>_index produces a gap instead of silently cropping past the sheet.
+  const badIndexBelt = {
+    ...belt,
+    belt_animation_set: {...belt.belt_animation_set, north_index: 99},
+  };
+  assert.equal(entityPicture(badIndexBelt, {direction: 0}).gaps[0].reason, "invalid-geometry");
+
   const ug = {
     type: "underground-belt",
     name: "underground-belt",
@@ -487,8 +538,18 @@ test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pi
   assert.deepEqual(entityDirections(splitter), [0, 4, 8, 12]);
   const spNorth = entityPicture(splitter, {direction: 0});
   assert.deepEqual(spNorth.gaps, []);
-  assert.equal(spNorth.layers.length, 2);
-  assert.equal(spNorth.layers[1].filename, "__base__/sp-n.png");
+  // Two belt lanes (half-tile left/right) + structure_patch + structure.
+  assert.equal(spNorth.layers.length, 4);
+  assert.deepEqual(
+    spNorth.layers.filter(l => l.renderLayer === "transport-belt").map(l => l.shift),
+    [[-0.5, 0], [0.5, 0]],
+  );
+  assert.equal(spNorth.layers.at(-1).filename, "__base__/sp-n.png");
+  const spEast = entityPicture(splitter, {direction: 4});
+  assert.deepEqual(
+    spEast.layers.filter(l => l.renderLayer === "transport-belt").map(l => l.shift),
+    [[0, -0.5], [0, 0.5]],
+  );
 
   const pipe = {
     type: "pipe",
@@ -504,6 +565,19 @@ test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pi
   assert.deepEqual(entityPicture(pipe).gaps, []);
   assert.equal(entityPicture(pipe, {pipePicture: "cross"}).layers[0].filename, "__base__/p-cross.png");
   assert.equal(entityPicture(pipe, /** @type {any} */ ({pipePicture: "bogus"})).gaps[0].reason, "invalid-state");
+
+  // Missing requested pipe picture reports only missing-graphics without noisy leftover gaps.
+  const missingPipe = entityPicture(pipe, {pipePicture: "t_up"});
+  assert.deepEqual(missingPipe.gaps, [{path: "pictures.t_up", reason: "missing-graphics"}]);
+
+  // Delegated machines strip valid pipePicture and reject invalid values.
+  const asm = {
+    type: "assembling-machine",
+    name: "asm",
+    graphics_set: {animation: {filename: "__base__/asm.png", width: 64, height: 64, scale: 0.5}},
+  };
+  assert.deepEqual(entityPicture(asm, {pipePicture: "cross"}).gaps, []);
+  assert.equal(entityPicture(asm, /** @type {any} */ ({pipePicture: "bogus"})).gaps[0].reason, "invalid-state");
 
   const duct = {
     type: "pipe-to-ground",
