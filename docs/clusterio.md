@@ -66,16 +66,11 @@ flowchart TB
         I --> S
     end
     V[("One full installation per version")] -->|"Read-only executable and artwork"| L
-    V -->|"Read-only"| G["Separate offline graphical capture"]
-    G --> R[("Saved references")]
-    R --> B["Viewer and comparison tests"]
 ```
 
 Mount the existing installation on the controller under `asset_library.game_directory` and select its exact version in the **Default** row. For example, a pack labelled `2.0` does not identify a particular executable. Choosing a version for artwork leaves the pack and running games unchanged. Keep the mod store and the library's database directory on persistent volumes.
 
-On a new selection the library verifies the sources and runs Factorio to resolve definitions if needed. An uncached rail measurement can also start Factorio. Reading an original or preparing an icon needs no running game client. After a controller restart the service can reuse the saved revision and prepared images. Clusterio's standard export remains a separate operation on a host.
-
-For a [graphical comparison](shared-capture.md), check the saved references first. A new capture uses a separate workspace with the matching client, mods and settings. The graphical process exits after capture. Browsing references never launches it. Selecting a default pack does not generate terrain or reproduce changes players made to a world.
+On a new selection the library verifies the sources and runs Factorio to resolve definitions if needed. An uncached rail measurement can also start Factorio. Reading an original or preparing an icon needs no running game client. After a controller restart the service can reuse the saved revision and prepared images. Clusterio's standard export remains a separate operation on a host. Selecting a default pack does not generate terrain or reproduce changes players made to a world.
 
 ### Settings
 
@@ -117,10 +112,6 @@ Grant `asset_library.browse` only to operators allowed to read PNGs from **every
 To test with no default pack, use a separate empty service and [import a single mod](service.md#import-a-mod-without-a-pack). [Connect the controller to it](#use-a-library-that-runs-elsewhere) and open the page. Without a pack it starts with **Files**. Listing files reads metadata. Opening a supported PNG or fetching it again requests fresh bytes through the shared client. A successful check should show one original read, zero definition runs, zero decodes and zero transformations. Damage should fail the next read, even if the previous image displayed successfully.
 
 Each large PNG travels in bounded messages on the authorized control connection. Unfinished transfers expire after 30 seconds of inactivity and are discarded if the controller changes service or shuts down. The next read rechecks the original.
-
-### Local captures
-
-The **Captures** tab beside **Items** and **Files** opens the [capture viewer](shared-capture.md#inspect-saved-captures). Choose a folder on your computer. The plugin reads selected files in the browser and sends no captures to the controller. Use HTTPS or localhost for browser digest checks. The standalone viewer also opens directly from disk.
 
 ## Status and recovery
 

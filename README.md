@@ -11,14 +11,13 @@ Share verified Factorio icons, entity/sprite layer selections, and original text
 
 ## Workspace Packages
 
-All three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`). `packages/capture` stays private.
+All three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`).
 
 | Workspace | Package | Responsibility |
 | --- | --- | --- |
 | [asset-library](packages/asset-library) | `@solarcloud7/clusterio-asset-library` | Service client, Clusterio bridge, pure browser selectors (`./entities`, `./machines`, `./belts`, `./pipes`, `./natural`, `./vehicles`, `./rails*`), offline layer renderer (`./offline`), test kit (`./testing`) |
 | [service](packages/service) | `@solarcloud7/factorio-asset-service` | Standalone Factorio asset service: source acquisition, CAS store, definition resolution, rail probes, and on-demand image cache |
 | [plugin](packages/plugin) | `@solarcloud7/clusterio-asset-library-plugin` | Clusterio controller plugin (`asset_library`): embeds the service (or connects remotely), per-instance exports, `/asset-library` dashboard |
-| [capture](packages/capture) | `@solarcloud7/clusterio-capture` (private) | Independent offline Factorio reference captures for renderer verification |
 
 ## Quickstart
 
@@ -54,7 +53,6 @@ Select static entity layers with zero Node imports via `@solarcloud7/clusterio-a
 - [Consumer Guides](docs/consumers/README.md) — service client, controller integration, error codes, and testing
 - [v1 Wire Contract](contracts/README.md) — HTTP endpoints, SSE events, error codes, and icon size limits
 - [Publishing & Releases](docs/publishing.md) — `@canary`, `@beta`, and `@latest` release workflow
-- [Reference Captures](docs/shared-capture.md) — offline verification captures and viewer
 
 ## Verify a Candidate
 

@@ -168,7 +168,7 @@ Use `await snapshot.getIcon({type: "spider-vehicle", name: "spidertron"})` to re
 - A 64 × 64 candidate must match **all** local RGBA bytes, including pixels with zero alpha. Other mip sizes keep the normal crop.
 - A missing world sprite follows the caller's missing-key behavior. Substituting an inventory icon would lose the geometry and hide a rendering error.
 
-For the original strip, the caller passes the result of `await image.toPNG()` to its existing renderer. It requests RGBA directly for the optional catalog comparison. The [original texture tests](../../test/images.test.js) check that complete strips survive directory and ZIP access. Use the [shared capture](../shared-capture.md) to verify alignment separately. Visible equality is useful for previews. Strict substitution also compares hidden RGB.
+For the original strip, the caller passes the result of `await image.toPNG()` to its existing renderer. It requests RGBA directly for the optional catalog comparison. The [original texture tests](../../test/images.test.js) check that complete strips survive directory and ZIP access. Visible equality is useful for previews. Strict substitution also compares hidden RGB.
 
 For a full rail sheet, use `await image.toPNG()` when the renderer accepts PNGs. A 4096 × 8192 texture expands to 128 MiB of RGBA. The library checks the PNG structure and chunk checksums and returns the original file bytes without allocating that pixel buffer. Only `toRGBA()` decodes the texture. The [texture limits](../../packages/asset-library/README.md) are independent of the smaller icon sheet limit.
 

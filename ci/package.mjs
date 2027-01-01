@@ -7,7 +7,7 @@ import {pathToFileURL} from "node:url";
 import {libraries, normalizeGzip, saveTested} from "./release.mjs";
 
 const workspace = await mkdtemp(join(tmpdir(), "graphics-package-"));
-const packages = [...libraries, "capture"];
+const packages = [...libraries];
 const json = async path => JSON.parse(await readFile(path, "utf8"));
 
 function pnpm(cwd, args, stdio = "inherit") {
@@ -30,7 +30,7 @@ try {
     const {name, version} = await json(path);
     versions.set(name, version);
   }
-  for (const file of ["package.json", "packages/capture/package.json"]) assert.equal((await json(file)).private, true);
+  for (const file of ["package.json"]) assert.equal((await json(file)).private, true);
   pnpm(workspace, ["install", "--prefer-offline", "--frozen-lockfile", "--ignore-scripts"]);
 
   for (const pkg of packages) {
@@ -42,12 +42,11 @@ try {
     for (const {path} of files) {
       const runtime = /^(README\.md|package\.json|[\w-]+\.(js|d\.ts))$/.test(path);
       const web = pkg === "plugin" && /^dist\/web\/(manifest\.json|static\/[\w-]+\.js(\.map)?)$/.test(path);
-      const scene = pkg === "capture" && ["control.lua", "upperRegular-line.json"].includes(path);
       const client = pkg === "asset-library" && /^(belts|client|entities|reader|images|machines|natural|offline|pipes|rails|vehicles)\/[\w-]+\.(js|d\.ts)$/.test(path);
       const controller = pkg === "plugin" && /^(controller\/[\w-]+\.js|web\/[\w-]+\.(js|jsx|css))$/.test(path);
       const service = pkg === "service" && (path === "src/definitions/rail-ids.lua" ||
         /^(cli|src(\/(acquisition|api|assets|definitions|storage|packs|processing))?)\/[\w-]+\.js$/.test(path));
-      assert.ok(runtime || web || scene || client || controller || service, `Unexpected file in ${pkg}: ${path}`);
+      assert.ok(runtime || web || client || controller || service, `Unexpected file in ${pkg}: ${path}`);
     }
     if (libraries.includes(pkg)) await writeFile(archive, normalizeGzip(await readFile(archive)));
     execFileSync("tar", ["-xzf", archive, "--strip-components=1", "-C", dest]);
@@ -72,23 +71,6 @@ try {
     "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
     assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
   }
-  // Exercise the package export and the layout used by offline file-based consumers.
-  execFileSync(process.execPath, ["--input-type=module", "-e", `
-    import assert from "node:assert/strict";
-    import {compareRegion, writeScores} from "@solarcloud7/clusterio-capture/comparison";
-    import {withTickMarker, verifyTickMarker} from "@solarcloud7/clusterio-capture/timing";
-    const entry = import.meta.resolve("@solarcloud7/clusterio-capture");
-    const timing = await import(new URL("./timing.js", entry));
-    assert.equal(timing.withTickMarker, withTickMarker);
-    assert.equal(timing.verifyTickMarker, verifyTickMarker);
-    const local = await import(new URL("./comparison.js", entry));
-    assert.equal(local.compareRegion, compareRegion);
-    assert.equal(local.writeScores, writeScores);
-    const background = Buffer.alloc(6);
-    const score = compareRegion(background, Buffer.from([9,0,0, 0,0,3]), {width: 2, height: 1, left: 1, background});
-    assert.deepEqual(score, {measured: 1, changed: 0, peak: 3});
-    assert.equal(await writeScores("../../scores.json", [score]), true);
-  `], {cwd: join(workspace, "packages/capture"), stdio: "inherit"});
   const web = join(workspace, "packages/plugin/dist/web");
   const {main} = await json(join(web, "manifest.json"));
   const bundle = await import(pathToFileURL(join(web, main)));

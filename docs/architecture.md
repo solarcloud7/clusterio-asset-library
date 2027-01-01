@@ -9,7 +9,6 @@ Clusterio Asset Library shares verified Factorio icons, sprite selections, and o
 | `packages/asset-library` | `@solarcloud7/clusterio-asset-library` | Public (lockstep) | Shared service client, Clusterio controller bridge, zero-import browser selectors, offline layer renderer & catalog SDK, synthetic test kit |
 | `packages/service` | `@solarcloud7/factorio-asset-service` | Public (lockstep) | Standalone Factorio asset service (also embeddable): source acquisition, CAS store, definition dumps, rail ID probes, on-demand image cache, HTTP/SSE v1 API |
 | `packages/plugin` | `@solarcloud7/clusterio-asset-library-plugin` | Public (lockstep) | Clusterio controller plugin (`asset_library`): embeds the service (or connects remotely), tracks default + per-instance exports, serves `/asset-library` |
-| `packages/capture` | `@solarcloud7/clusterio-capture` | Private | Independent offline graphical reference captures for renderer verification; never invoked by asset reads |
 
 The three public packages publish in lockstep (`asset-library` -> `service` -> `plugin`). Asset Library owns world-blind prototype extraction, icon/sprite selection, layer ordering, verified cropping/resizing, and the [v1 contracts](../contracts/README.md). Callers own camera, zoom, chunk storage, tile pyramids, permissions, and final scene rendering.
 
