@@ -13,6 +13,8 @@
     "dist/web"
   ],
   "keywords": [
+    "clusterio",
+    "factorio",
     "clusterio-plugin"
   ],
   "peerDependencies": {
