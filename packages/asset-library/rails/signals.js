@@ -166,3 +166,59 @@ export function selectSignal(table, state) {
   }
   return result;
 }
+
+function signalColor(value) {
+  if (!value) return [1, 1, 1, 1];
+  const rgba = Array.isArray(value) ? value : [value.r, value.g, value.b, value.a];
+  const unit = rgba.some(v => v > 1) ? 255 : 1;
+  return [0, 0, 0, unit].map((missing, i) => Math.max(0, Math.min(1, (rgba[i] ?? missing) / unit)));
+}
+
+/** Build normalized layer tables for a rail-signal or rail-chain-signal, compatible with `selectSignal`. */
+export async function signalLayers(type, prototype, layer, {pixelsPerTile = 64} = {}) {
+  check(Number.isFinite(pixelsPerTile) && pixelsPerTile > 0, "pixelsPerTile");
+  return signalPictures(type, prototype, layer, ({layers: sprites, index: frameIndex, columns, offset, role, renderLayer}) =>
+    sprites.map((sprite, i) => {
+      const {x: sx, y: sy, position, width: sw, height: sh, size} = sprite;
+      const [ox, oy] = sx || sy || position === undefined ? [sx ?? 0, sy ?? 0]
+        : Array.isArray(position) ? position : [position?.x, position?.y];
+      const [pw, ph] = Array.isArray(size) ? size : [size, size];
+      const cw = sw ?? pw, ch = sh ?? ph;
+      const cols = sprite.line_length ?? columns;
+      check(Number.isSafeInteger(ox) && ox >= 0 && Number.isSafeInteger(oy) && oy >= 0
+        && Number.isSafeInteger(cw) && cw > 0 && Number.isSafeInteger(ch) && ch > 0
+        && Number.isSafeInteger(cols) && cols > 0, role + " geometry");
+      const region = {left: ox + (frameIndex % cols) * cw, top: oy + Math.floor(frameIndex / cols) * ch, width: cw, height: ch};
+      const scale = sprite.scale ?? 1;
+      const rawShift = sprite.shift ?? [0, 0];
+      const own = Array.isArray(rawShift) ? [rawShift[0], rawShift[1]] : [rawShift?.x, rawShift?.y];
+      const shift = [own[0] + offset[0], own[1] + offset[1]];
+      const tint = signalColor(sprite.tint);
+      check(Number.isFinite(scale) && scale > 0 && shift.every(Number.isFinite) && tint.every(Number.isFinite), role + " transform");
+      const width = Math.round(region.width * scale * pixelsPerTile / 32);
+      const height = Math.round(region.height * scale * pixelsPerTile / 32);
+      const x = Math.round(shift[0] * pixelsPerTile - width / 2);
+      const y = Math.round(shift[1] * pixelsPerTile - height / 2);
+      check(width > 0 && height > 0 && Number.isSafeInteger(x) && Number.isSafeInteger(y), role + " bounds");
+      return {
+        path: `${role}[${i}]`,
+        role: "body",
+        filename: sprite.filename,
+        region,
+        frames: 1,
+        animationSpeed: 1,
+        scale,
+        shift,
+        x,
+        y,
+        width,
+        height,
+        renderLayer,
+        secondaryDrawOrder: 0,
+        blend: sprite.blend_mode ?? "normal",
+        tint,
+        tintAsOverlay: !!sprite.tint_as_overlay,
+        runtimeTint: !!sprite.apply_runtime_tint,
+      };
+    }));
+}

@@ -1,6 +1,10 @@
-import {groundColumns, profileGap, uniformColumns, type RailProfile} from "@solarcloud7/clusterio-asset-library/rails";
+import {groundColumns, groundRailLayers, profileGap, uniformColumns, type RailProfile} from "@solarcloud7/clusterio-asset-library/rails";
 
-export function savedRail(profile: RailProfile) {
+export function savedRail(profile: RailProfile, prototype?: Record<string, unknown>) {
+  if (prototype) {
+    const pic = groundRailLayers(prototype, {direction: 0, columns1: uniformColumns(1)});
+    void pic.layers[0]?.region.left;
+  }
   return profileGap(profile) ?? groundColumns(profile, {type: "straight-rail", name: "tram",
     direction: 8, x: -47, y: -47});
 }
@@ -121,11 +125,17 @@ export async function service(url: string, token: string) {
   }
 }
 
-import {deckPictures, fenceSections, rampFenceEnd, sampleRailSupport, selectDeck, transitionPictures, selectTransition,
+import {deckLayers, deckPictures, fenceSections, rampFenceEnd, sampleRailSupport, selectDeck, transitionLayers, transitionPictures, selectTransition,
   type FenceOptions} from "@solarcloud7/clusterio-asset-library/rails/elevated";
 
 export async function elevated(prototype: Record<string, unknown>) {
   const deck = deckPictures("elevated-straight-rail", 0, prototype, (_, col) => [col]);
+  const deckL = deckLayers("elevated-straight-rail", 0, prototype);
+  const rampL = await transitionLayers("rail-ramp", 0, prototype);
+  const selectedDeckL = selectDeck(deckL, "elevated-straight-rail", 0, [true, true], () => false);
+  const selectedRampL = selectTransition(rampL, [true, false]);
+  void selectedDeckL?.metals[0]?.filename;
+  void (selectedRampL && "path" in selectedRampL ? selectedRampL.path[0]?.region.top : undefined);
   const ramp = await transitionPictures("rail-ramp", 0, prototype, ({index}) => [[index], []]);
   const support = sampleRailSupport({data: new Uint8ClampedArray(16), width: 2, height: 2, x: -1, y: -1});
   const rgba: Uint8Array | undefined = support?.data;
@@ -141,16 +151,18 @@ export async function elevated(prototype: Record<string, unknown>) {
     fenceSections("elevated-straight-rail", 0, [true, true], () => false, view)];
 }
 
-import {signalSites, signalAlignment, signalPictures, selectSignal} from "@solarcloud7/clusterio-asset-library/rails/signals";
+import {signalSites, signalAlignment, signalLayers, signalPictures, selectSignal} from "@solarcloud7/clusterio-asset-library/rails/signals";
 
 export async function signal(prototype: Record<string, unknown>) {
   const sites = signalSites([[0, -1, 0, 1], [0, 1, 8, 1]]);
   const table = await signalPictures("rail-chain-signal", prototype, 1, async ({index}) => index);
+  const layerTable = await signalLayers("rail-chain-signal", prototype, 1);
   if (!sites) return;
   const {x, y, direction, turn} = sites[0];
   const placement = {x: 1 + x, y: 1 + y, direction, turns: [turn]};
   const alignment = signalAlignment(placement);
   if (!alignment) return;
+  void selectSignal(layerTable, {...placement, color: "blue"})?.["elevated-rail-screw"]?.[0]?.[0]?.filename;
   return [alignment.alignmentOffset0, alignment.alignmentIndex0,
     selectSignal(table, {...placement, color: "blue"})?.["elevated-rail-screw"]];
 }
@@ -209,13 +221,17 @@ export async function kit() {
   return [connection, library.plugin.assetLibraryProvider, library.warnings];
 }
 
-import {entityPicture, heatPipePictures} from "@solarcloud7/clusterio-asset-library/entities";
+import {entityDirections, entityPicture, heatPipePictures} from "@solarcloud7/clusterio-asset-library/entities";
 import type {LayerStyle} from "@solarcloud7/clusterio-asset-library/pipes";
 import {blendForceMask, machineDirections, machinePicture, renderLayers, type ExclusionReason, type GapReason, type MachineOptions} from "@solarcloud7/clusterio-asset-library/machines";
 
 export function machine(prototype: Record<string, unknown>, options: MachineOptions = {flipped: false, enabledVisuals: []}) {
   for (const direction of machineDirections(prototype)) machinePicture(prototype, {direction});
+  void entityDirections(prototype);
   entityPicture(prototype, {heatPipePicture: heatPipePictures[0], beltType: "output", sideLoading: true, safe: true});
+  entityPicture(prototype, {connections: "all-open"});
+  entityPicture(prototype, {pipeSides: {north: true, east: false, south: true, west: false}});
+  machinePicture(prototype, {connections: "all-open"});
   machinePicture(prototype, {direction: 2, ghost: true});
   machinePicture(prototype, {connections: {}, fusionDisconnected: true});
   machinePicture(prototype, {heat: {temperature: 15, connected: false}});

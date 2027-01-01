@@ -120,7 +120,7 @@ export interface MachineOptions {
    * valves have a picture only with this option. A plain linked tank port has no surface tile. Its gap
    * names the path. Pass "open" only for an observed unpaired link on an empty tank.
    */
-  connections?: Readonly<Record<string, ConnectionState | undefined>>;
+  connections?: "all-open" | Readonly<Record<string, ConnectionState | undefined>>;
   /** Names of optional working visuals enabled by the application. */
   enabledVisuals?: readonly string[];
   /** What to return as layers. Defaults to `["body", "glow"]`, the ordinary artwork. The others are listed in `excluded`. */

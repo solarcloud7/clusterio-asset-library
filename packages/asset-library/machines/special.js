@@ -7,8 +7,9 @@ function inlets(entries, path, {options: {connections}, record, visit, gap, excl
   for (const [i, entry] of entries.entries()) {
     const connection = "input_fluid_box.pipe_connections[" + i + "]", at = path + "[" + i + "]";
     if (!Object.keys(entry).length) continue;
-    if (connections[connection] === undefined) gap(connection, "unknown-connection");
-    if (connections[connection] !== "connected") { exclude(at, "connections"); continue; }
+    const state = connections === "all-open" ? "open" : connections[connection];
+    if (state === undefined) gap(connection, "unknown-connection");
+    if (state !== "connected") { exclude(at, "connections"); continue; }
     visit(entry.sprite, at + ".sprite", {pick: still, connection});
     for (const key of ["working_light", "fusion_effect_uv_map"]) if (Object.hasOwn(entry, key)) exclude(at + "." + key, "activity");
   }

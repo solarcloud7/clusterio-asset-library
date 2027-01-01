@@ -117,3 +117,149 @@ export function uniformColumns(column1) {
   if (!within(column1, 1, 8)) throw new RangeError("Expected a one-based rail column from 1 to 8");
   return {stone_path_background: column1, stone_path: column1, ties: column1, backplates: column1, metals: column1};
 }
+
+const railCompass = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"];
+const groundPieces = [
+  ["stone_path_background", "stone_path_lower", "rail-stone-path-lower"],
+  ["stone_path", "stone_path", "rail-stone-path"],
+  ["ties", "tie", "rail-tie"],
+  ["backplates", "screw", "rail-screw"],
+  ["metals", "metal", "rail-metal"],
+];
+const validRoles = new Set(["body", "shadow", "light", "glow"]);
+
+function railColor(value) {
+  if (!value) return [1, 1, 1, 1];
+  const rgba = Array.isArray(value) ? value : [value.r, value.g, value.b, value.a];
+  const unit = rgba.some(v => v > 1) ? 255 : 1;
+  return [0, 0, 0, unit].map((missing, i) => Math.max(0, Math.min(1, (rgba[i] ?? missing) / unit)));
+}
+
+function railSheet(sprite) {
+  const {x, y, position, width, height, size} = sprite;
+  const [left, top] = x || y || position === undefined ? [x ?? 0, y ?? 0]
+    : Array.isArray(position) ? position : [position?.x, position?.y];
+  const [w, h] = Array.isArray(size) ? size : [size, size];
+  return {x: left, y: top, width: width ?? w, height: height ?? h};
+}
+
+function railBounds(layers) {
+  if (!layers.length) return null;
+  let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
+  for (const {x, y, width, height} of layers) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x + width);
+    bottom = Math.max(bottom, y + height);
+  }
+  return {width: right - left, height: bottom - top, anchorX: -left, anchorY: -top};
+}
+
+/** Select normalized layers for one ground rail prototype and heading without parsing raw sprite JSON. */
+export function groundRailLayers(prototype, options = {}) {
+  const layers = [], gaps = [], excluded = [];
+  if (!prototype || typeof prototype !== "object" || Array.isArray(prototype)) {
+    return {layers, bounds: null, gaps: [{path: "prototype", reason: "missing-prototype"}], excluded};
+  }
+  if (!options || typeof options !== "object" || Array.isArray(options)) {
+    return {layers, bounds: null, gaps: [{path: "options", reason: "invalid-options"}], excluded};
+  }
+  const {direction = 0, columns1 = uniformColumns(1), pixelsPerTile = 64, roles = ["body", "glow"]} = /** @type {any} */ (options);
+  if (!isHeading(direction)) gaps.push({path: "direction", reason: "invalid-direction"});
+  if (!Number.isFinite(pixelsPerTile) || pixelsPerTile <= 0) gaps.push({path: "pixelsPerTile", reason: "invalid-pixels-per-tile"});
+  if (!Array.isArray(roles) || !roles.every(r => validRoles.has(r))) gaps.push({path: "roles", reason: "invalid-roles"});
+  if (!columns1 || typeof columns1 !== "object" || Array.isArray(columns1)
+    || groundPieces.some(([piece]) => !within(columns1[piece], 1, 8))) {
+    gaps.push({path: "columns1", reason: "invalid-frame"});
+  }
+  if (gaps.length) return {layers, bounds: null, gaps, excluded};
+
+  const pictures = prototype.pictures;
+  if (!pictures || typeof pictures !== "object" || Array.isArray(pictures)) {
+    return {layers, bounds: null, gaps: [{path: "pictures", reason: "missing-graphics"}], excluded};
+  }
+  const requestedKey = railCompass[direction / 2];
+  const slot = Object.hasOwn(pictures, requestedKey) ? pictures[requestedKey] : undefined;
+  const isSlotObj = slot && typeof slot === "object" && !Array.isArray(slot);
+  let bodyDirection = direction;
+  let invalidAlias = false;
+  if (isSlotObj && Object.hasOwn(slot, "alias")) {
+    const aliasIdx = typeof slot.alias === "string" ? railCompass.indexOf(slot.alias) : -1;
+    if (aliasIdx < 0) invalidAlias = true;
+    else bodyDirection = aliasIdx * 2;
+  } else if (isSlotObj && Object.keys(slot).length === 0 && direction >= 8
+    && (prototype.type === "straight-rail" || prototype.type === "half-diagonal-rail")) {
+    bodyDirection = direction - 8;
+  }
+  const key = railCompass[bodyDirection / 2];
+  for (const other of railCompass) {
+    if (other !== key && Object.hasOwn(pictures, other)) excluded.push({path: "pictures." + other, reason: "direction"});
+  }
+  if (Object.hasOwn(pictures, "rail_endings")) excluded.push({path: "pictures.rail_endings", reason: "connections"});
+  if (Object.hasOwn(pictures, "segment_visualisation_endings")) excluded.push({path: "pictures.segment_visualisation_endings", reason: "interface"});
+
+  const body = invalidAlias || !Object.hasOwn(pictures, key) ? undefined : pictures[key];
+  if (invalidAlias || !body || typeof body !== "object" || Array.isArray(body) || Object.hasOwn(body, "alias")) {
+    return {layers, bounds: null, gaps: [{path: "pictures." + requestedKey, reason: "missing-direction"}], excluded};
+  }
+  if (Object.keys(body).length === 0) {
+    return {layers, bounds: null, gaps: [{path: `pictures.${key}.metals`, reason: "missing-graphics"}], excluded};
+  }
+  if (Object.hasOwn(body, "segment_visualisation_middle")) {
+    excluded.push({path: `pictures.${key}.segment_visualisation_middle`, reason: "interface"});
+  }
+
+  const rlMap = pictures.render_layers ?? {};
+  for (const [piece, rlKey, fallbackRl] of groundPieces) {
+    const node = body[piece];
+    const basePath = `pictures.${key}.${piece}`;
+    if (node == null) {
+      if (piece === "metals") gaps.push({path: basePath, reason: "missing-graphics"});
+      continue;
+    }
+    const entries = Array.isArray(node.layers) ? node.layers.map((s, i) => [s, `${basePath}.layers[${i}]`]) : [[node, basePath]];
+    const col1 = columns1[piece];
+    const renderLayer = rlMap[rlKey] ?? fallbackRl;
+    for (const [sprite, path] of entries) {
+      if (!sprite || typeof sprite !== "object") { gaps.push({path, reason: "unsupported-layer"}); continue; }
+      const role = sprite.draw_as_shadow ? "shadow" : sprite.draw_as_glow ? "glow" : sprite.draw_as_light ? "light" : "body";
+      if (!roles.includes(role)) { excluded.push({path, reason: role}); continue; }
+      const count = sprite.variation_count ?? 1;
+      if (!within(count, 1, 65535) || col1 > count) { gaps.push({path, reason: "invalid-frame"}); continue; }
+      const sheet = railSheet(sprite);
+      const cols = sprite.line_length || count || 1;
+      if (!isText(sprite.filename) || !within(sheet.x, 0, Number.MAX_SAFE_INTEGER) || !within(sheet.y, 0, Number.MAX_SAFE_INTEGER)
+        || !within(sheet.width, 1, Number.MAX_SAFE_INTEGER) || !within(sheet.height, 1, Number.MAX_SAFE_INTEGER)
+        || !within(cols, 1, Number.MAX_SAFE_INTEGER)) {
+        gaps.push({path, reason: "invalid-geometry"});
+        continue;
+      }
+      const idx = col1 - 1;
+      const region = {left: sheet.x + (idx % cols) * sheet.width, top: sheet.y + Math.floor(idx / cols) * sheet.height,
+        width: sheet.width, height: sheet.height};
+      const scale = sprite.scale ?? 1;
+      const rawShift = sprite.shift ?? [0, 0];
+      const shift = Array.isArray(rawShift) ? [rawShift[0], rawShift[1]] : [rawShift?.x, rawShift?.y];
+      const tint = railColor(sprite.tint);
+      if (!Number.isFinite(scale) || scale <= 0 || shift.length !== 2 || !shift.every(Number.isFinite) || !tint.every(Number.isFinite)) {
+        gaps.push({path, reason: "invalid-transform"});
+        continue;
+      }
+      const width = Math.round(region.width * scale * pixelsPerTile / 32);
+      const height = Math.round(region.height * scale * pixelsPerTile / 32);
+      const x = Math.round(shift[0] * pixelsPerTile - width / 2);
+      const y = Math.round(shift[1] * pixelsPerTile - height / 2);
+      if (width < 1 || height < 1 || !Number.isSafeInteger(x) || !Number.isSafeInteger(y)) {
+        gaps.push({path, reason: "invalid-transform"});
+        continue;
+      }
+      layers.push({
+        path, role, filename: sprite.filename, region, frames: 1, animationSpeed: 1,
+        scale, shift, x, y, width, height, renderLayer, secondaryDrawOrder: 0,
+        blend: sprite.blend_mode ?? "normal", tint,
+        tintAsOverlay: !!sprite.tint_as_overlay, runtimeTint: !!sprite.apply_runtime_tint,
+      });
+    }
+  }
+  return {layers, bounds: railBounds(layers), gaps, excluded};
+}

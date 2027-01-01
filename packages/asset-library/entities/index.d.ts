@@ -21,6 +21,8 @@ export interface EntityOptions extends Omit<MachineOptions, "direction"> {
   variation?: number;
   /** Connection picture key for static pipe prototypes (defaults to "straight_vertical_single"). */
   pipePicture?: PipePicture;
+  /** Connected sides for static pipe prototypes (alternative to `pipePicture`). */
+  pipeSides?: {north: boolean; east: boolean; south: boolean; west: boolean};
   /** Connection picture key for static heat-pipe prototypes (defaults to "single"). */
   heatPipePicture?: HeatPipePicture;
   /** Underground belt hood direction ("input" default or "output"). */
@@ -31,7 +33,11 @@ export interface EntityOptions extends Omit<MachineOptions, "direction"> {
   safe?: boolean;
 }
 
-/** Determine the canonical direction list to inspect for a prototype. */
+/**
+ * Determine the canonical direction list to inspect for a prototype.
+ * Note: `rail-support` returns 8-way headings (`[0..7]`) for `transitionLayers()`, whereas
+ * `entityPicture()` delegates `graphics_set` entities to 4-way headings.
+ */
 export declare function entityDirections(prototype: Record<string, unknown>): readonly EntityDirection[];
 
 /**

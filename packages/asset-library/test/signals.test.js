@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
-import {signalRuleVersion, signalSites, signalAlignment, signalPictures, selectSignal}
+import {signalRuleVersion, signalSites, signalAlignment, signalLayers, signalPictures, selectSignal}
   from "@solarcloud7/clusterio-asset-library/rails/signals";
 
 const regular = "rail-signal", chain = "rail-chain-signal";
@@ -148,4 +148,24 @@ test("unsupported or incomplete picture layouts fail before serving a partial ta
     await assert.rejects(signalPictures(regular, proto, 0, handle), RangeError);
   }
   await assert.rejects(signalPictures(regular, example(regular, 0), 0, () => undefined), RangeError);
+});
+
+test("signalLayers returns normalized MachineLayer arrays compatible with selectSignal", async () => {
+  const proto = example(chain, 1);
+  const struct = proto.elevated_picture_set.structure.layers[0];
+  Object.assign(struct, {width: 128, height: 128, scale: 0.5, shift: [0.25, 0]});
+  Object.assign(proto.elevated_picture_set.rail_piece.sprites, {width: 64, height: 64, scale: 0.5});
+  Object.assign(proto.elevated_picture_set.upper_rail_piece.sprites, {width: 64, height: 64, scale: 0.5});
+  const table = await signalLayers(chain, proto, 1);
+  const selected = selectSignal(table, {...at, color: "blue"});
+  assert.equal(selected[mid].length, 1);
+  const [layer] = selected[mid][0];
+  assert.equal(layer.filename, "housing.png");
+  assert.equal(layer.renderLayer, mid);
+  assert.deepEqual(layer.shift, [0.25, -3]);
+  assert.equal(layer.width, 128);
+  assert.equal(layer.height, 128);
+  assert.equal(selected[low][0][0].filename, "metal.png");
+  assert.equal(selected[high][0][0].filename, "upper.png");
+  await assert.rejects(signalLayers(chain, proto, 1, {pixelsPerTile: 0}), RangeError);
 });

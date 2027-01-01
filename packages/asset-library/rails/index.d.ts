@@ -1,3 +1,6 @@
+import type {MachinePicture} from "../machines/index.js";
+import type {LayerRole} from "../pipes/index.js";
+
 export declare const ruleVersion: 1;
 
 export type GroundType = "straight-rail" | "half-diagonal-rail" | "curved-rail-a" | "curved-rail-b";
@@ -77,3 +80,17 @@ export function profileGap(profile: unknown): Gap | undefined;
 export function groundColumns(profile: RailProfile, placement: Placement): Selected | Gap;
 /** Throws a RangeError unless the column is from 1 to 8. */
 export function uniformColumns(column1: number): Columns1;
+
+export interface GroundRailLayerOptions {
+  /** Factorio 16-way even direction (0, 2, 4, 6, 8, 10, 12, 14). Defaults to 0. */
+  direction?: Dir16;
+  /** One-based variation column for each rail piece. Defaults to uniformColumns(1). */
+  columns1?: Columns1;
+  /** Output pixels per tile. Defaults to 64. */
+  pixelsPerTile?: number;
+  /** Roles to include in layers. Defaults to ["body", "glow"]. */
+  roles?: readonly LayerRole[];
+}
+
+/** Select normalized layers for one ground rail prototype and heading without parsing raw sprite JSON. */
+export function groundRailLayers(prototype: Record<string, unknown>, options?: GroundRailLayerOptions): MachinePicture;
