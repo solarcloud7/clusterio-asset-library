@@ -63,13 +63,22 @@ function newer(candidate, current, channel) {
   return delta > 0n;
 }
 
+const stableVersion = /^(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)\.(?:0|[1-9]\d*)$/;
+
 export function nextStep(release, metadata) {
   const {version, channel} = release;
   let allPublished = true;
   for (const key of libraries) {
     const info = metadata[key];
     if (published(release, key, info)) continue;
-    assert.ok(newer(version, info["dist-tags"][channel], channel), `Refusing a channel downgrade for ${key}`);
+    let current = info["dist-tags"][channel];
+    // npm points `latest` at the first publish even when it was a prerelease.
+    // Allow promoting the first stable version while keeping strict checks once any stable exists.
+    if (channel === "latest" && current !== undefined && !stableVersion.test(current)
+      && !Object.keys(info.versions ?? {}).some(v => stableVersion.test(v))) {
+      current = undefined;
+    }
+    assert.ok(newer(version, current, channel), `Refusing a channel downgrade for ${key}`);
     allPublished = false;
   }
   return allPublished ? "finalize" : "publish";

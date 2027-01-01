@@ -303,12 +303,41 @@ test("a published version must match hashes, identity, channel, and handle HTTP 
   await assert.rejects(registry(release), /500/);
 });
 
-test("partial-publish resume publishes only remaining packages in strict lockstep order", () => {
-  const partial = metadata("asset-library");
-  assert.equal(nextStep(release, partial), "publish");
+test("partial-publish resume publishes only remaining packages in strict lockstep order via publish()", async () => {
+  let state = metadata("asset-library");
+  assert.equal(nextStep(release, state), "publish");
   const publishedArchives = [];
-  submit(release, partial, args => publishedArchives.push(args[1]));
+  await publish(
+    release,
+    async () => state,
+    (rel, initial) => {
+      submit(rel, initial, args => publishedArchives.push(args[1]));
+      state = metadata("asset-library", "service", "plugin");
+    },
+    async () => {},
+  );
   assert.deepEqual(publishedArchives, ["./dist/asset-library/service.tgz", "./dist/asset-library/plugin.tgz"]);
+});
+
+test("first stable promotion allows prerelease latest dist-tag only when no stable version exists yet", () => {
+  const stableRelease = {...release, tag: "v0.11.0", version: "0.11.0", channel: "latest"};
+  const canaryFirst = {
+    "asset-library": {name: packages["asset-library"].name, "dist-tags": {latest: "0.10.1"}, versions: {"0.10.1": {}}},
+    service: {name: packages.service.name, "dist-tags": {latest: "0.0.1-canary.53", canary: "0.0.1-canary.53"}, versions: {"0.0.1-canary.53": {}}},
+    plugin: {name: packages.plugin.name, "dist-tags": {latest: "0.0.0-stage"}, versions: {"0.0.0-stage": {}}},
+  };
+  assert.equal(nextStep(stableRelease, canaryFirst), "publish");
+
+  // Once a stable version exists in versions, a prerelease latest dist-tag must still fail loudly.
+  const corruptedStable = {
+    ...canaryFirst,
+    service: {
+      name: packages.service.name,
+      "dist-tags": {latest: "0.0.1-canary.53"},
+      versions: {"0.10.1": {}, "0.0.1-canary.53": {}},
+    },
+  };
+  assert.throws(() => nextStep(stableRelease, corruptedStable));
 });
 
 test("old or conflicting tags cannot downgrade any npm channel", () => {
