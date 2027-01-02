@@ -20,21 +20,39 @@ export async function renderWithAntd(ui) {
   };
 }
 
-// Generate a real PNG byte array in the browser using OffscreenCanvas.
+const pngBytesCache = new Map();
+const pngBase64Cache = new Map();
+
+// Generate a real PNG byte array in the browser using OffscreenCanvas (cached by dimensions and color).
 export async function makePngBytes(width, height, rgba = [64, 150, 220, 255]) {
-  const canvas = new OffscreenCanvas(width, height);
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${rgba[3] / 255})`;
-  ctx.fillRect(0, 0, width, height);
-  const blob = await canvas.convertToBlob({type: "image/png"});
-  return new Uint8Array(await blob.arrayBuffer());
+  const key = `${width}x${height}:${rgba.join(",")}`;
+  let pending = pngBytesCache.get(key);
+  if (!pending) {
+    pending = (async () => {
+      const canvas = new OffscreenCanvas(width, height);
+      const ctx = canvas.getContext("2d");
+      ctx.fillStyle = `rgba(${rgba[0]}, ${rgba[1]}, ${rgba[2]}, ${rgba[3] / 255})`;
+      ctx.fillRect(0, 0, width, height);
+      const blob = await canvas.convertToBlob({type: "image/png"});
+      return new Uint8Array(await blob.arrayBuffer());
+    })();
+    pngBytesCache.set(key, pending);
+  }
+  return new Uint8Array(await pending);
 }
 
-export async function makePngBase64(width, height, rgba) {
-  const bytes = await makePngBytes(width, height, rgba);
-  let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
-  return btoa(binary);
+export function makePngBase64(width, height, rgba = [64, 150, 220, 255]) {
+  const key = `${width}x${height}:${rgba.join(",")}`;
+  let pending = pngBase64Cache.get(key);
+  if (!pending) {
+    pending = makePngBytes(width, height, rgba).then(bytes => {
+      let binary = "";
+      for (const byte of bytes) binary += String.fromCharCode(byte);
+      return btoa(binary);
+    });
+    pngBase64Cache.set(key, pending);
+  }
+  return pending;
 }
 
 // Lightweight observable store matching the MapSubscriber contract consumed by useStatus/useArtworkChanges.

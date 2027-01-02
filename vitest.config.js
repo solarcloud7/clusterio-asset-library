@@ -57,10 +57,21 @@ export default defineConfig({
           name: "ui",
           include: ["test/ui/**/*.browser.test.jsx"],
           css: true,
+          expect: {
+            poll: {timeout: 5000},
+          },
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright(),
+            provider: playwright({
+              launchOptions: {
+                args: [
+                  "--disable-background-timer-throttling",
+                  "--disable-backgrounding-occluded-windows",
+                  "--disable-renderer-backgrounding",
+                ],
+              },
+            }),
             instances: [{browser: "chromium"}],
           },
         },
