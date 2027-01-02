@@ -209,6 +209,7 @@ test("displays pack-changed banner when pack revision changes", async () => {
   await rerender(<Items client={client} turn="true/2" onFirst={() => {}}/>);
   await expect.element(page.getByText("The pack changed, so its items were loaded again.")).toBeVisible();
   await expect.element(page.getByText("3 in Bob's Pack")).toBeVisible();
+  await expect.poll(() => client.pictures.mock.calls.some(([snap]) => snap === "snap-b")).toBe(true);
 });
 
 test("renders problem states and supports retry after transient failure", async () => {

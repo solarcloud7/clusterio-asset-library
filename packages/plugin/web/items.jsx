@@ -207,7 +207,7 @@ export function Items({client, turn, colors, onFirst}) {
     {total === undefined && !problem && <Spin/>}
     {total === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={search ? "No " + (label ? label.toLowerCase() : "items") + " match “" + search + "”." : "This pack has no items."}/>}
-    <ul className="al-grid">{items.map(item => <Tile key={id(item)} item={item} snapshot={detailSnapshot} pictures={pictures}
+    <ul className="al-grid">{items.map(item => <Tile key={(detailPack?.revision ?? "") + "/" + id(item)} item={item} snapshot={detailSnapshot} pictures={pictures}
       onOpen={show} onError={failed}/>)}</ul>
     {total > shown && <Button block loading={loading} onClick={() => setShown(value => value + pageSize)}>Show more</Button>}
     <Modal className="al-page al-item" style={colors} open={open} title={selected?.name} footer={null}

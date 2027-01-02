@@ -151,6 +151,7 @@ jobs:
                 } else if (f.startsWith("packages/plugin/")) {
                   out.service = true;
                   out.controller = true;
+                  out.ui = true;
                   out.e2e = true;
                   out.package = true;
                 } else {
