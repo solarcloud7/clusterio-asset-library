@@ -60,16 +60,15 @@ try {
     console.log(`Checked ${packed.name} (${files.length} files)`);
   }
 
-  for (const path of ["asset-library/index.d.ts", "asset-library/provider.js", "asset-library/provider.d.ts",
-    "asset-library/offline/index.d.ts", "asset-library/testing.js", "asset-library/testing.d.ts", "plugin/controller/index.js",
-    "asset-library/client/remote.js", "asset-library/rails/index.js", "asset-library/rails/index.d.ts",
-    "asset-library/rails/elevated.js", "asset-library/rails/elevated.d.ts",
-    "asset-library/rails/signals.js", "asset-library/rails/signals.d.ts",
-    "asset-library/machines/index.js", "asset-library/machines/index.d.ts",
-    "asset-library/natural/index.js", "asset-library/natural/index.d.ts",
-    "asset-library/vehicles/index.js", "asset-library/vehicles/index.d.ts",
-    "service/src/definitions/rail-ids.lua", "service/cli/main.js", "service/src/index.js"]) {
-    assert.ok((await stat(join(workspace, "packages", path))).size > 0, path);
+  // Every tracked runtime file across all three packages must exist in the unpacked archives.
+  const runtimeFiles = execFileSync(
+    "git",
+    ["ls-files", "packages/asset-library", "packages/service", "packages/plugin"],
+    {encoding: "utf8"},
+  ).trim().split(/\r?\n/).filter(path =>
+    path && !path.includes("/test/") && /\.(js|d\.ts|lua)$/.test(path) && path !== "packages/plugin/vite.config.js");
+  for (const path of runtimeFiles) {
+    assert.ok((await stat(join(workspace, path))).size > 0, `Missing or empty packed runtime file: ${path}`);
   }
   const web = join(workspace, "packages/plugin/dist/web");
   const {main} = await json(join(web, "manifest.json"));
@@ -83,19 +82,72 @@ try {
   assert.equal(plugin.controllerEntrypoint, "controller/index.js");
   assert.equal((await bundle.get("./package.json")).version, versions.get("@solarcloud7/clusterio-asset-library-plugin"));
 
-  // Every test runs against the archives, except those of files that no archive contains.
-  const unpacked = {
-    "test/consumers.test.js": "tests ci/consumers.mjs",
-    "test/release.test.js": "tests ci/release.mjs and ci/publish.mjs",
-    "test/scripts.test.js": "reads the whole repository",
-  };
-  const testing = execFileSync("git", ["ls-files", "test/*", "packages/*/test/*", "contracts/*", "docs/*.md",
-    "packages/asset-library/tsconfig.json", "cli.js"], {encoding: "utf8"}).trim().split("\n");
-  for (const path of Object.keys(unpacked)) assert.ok(testing.includes(path), "Remove the exception for " + path);
-  const tests = testing.filter(path => path.endsWith(".test.js") && !Object.hasOwn(unpacked, path));
-  for (const path of testing) await copy(path);
+  // Typecheck and verify every packed export, runtime module, and smoke call against the unpacked archives
+  // without re-running the full unit/integration test suite a second time.
+  for (const path of ["test/types/consumer.mts", "packages/asset-library/tsconfig.json", "test/fixtures/chat-relay-v1.json"]) {
+    await copy(path);
+  }
   pnpm(workspace, ["run", "test:types"]);
-  execFileSync(process.execPath, ["--test", ...tests], {cwd: workspace, stdio: "inherit"});
+  const smokeFiles = runtimeFiles.filter(path =>
+    path.endsWith(".js") && path !== "packages/service/cli/main.js" && !path.startsWith("packages/plugin/web/"));
+  const assetLibExports = Object.keys((await json(join(workspace, "packages/asset-library/package.json"))).exports)
+    .map(sub => sub === "." ? "@solarcloud7/clusterio-asset-library" : "@solarcloud7/clusterio-asset-library" + sub.slice(1));
+  const serviceExportTargets = Object.entries((await json(join(workspace, "packages/service/package.json"))).exports);
+  const pluginEntries = ["./packages/plugin/index.js", "./packages/plugin/controller/index.js", "./packages/plugin/ctl.js"];
+  execFileSync(process.execPath, ["--input-type=module", "-e", `
+    import assert from "node:assert/strict";
+    import {mkdtemp, rm} from "node:fs/promises";
+    import {tmpdir} from "node:os";
+    import {join, resolve} from "node:path";
+    import {pathToFileURL} from "node:url";
+
+    const assetLibExports = ${JSON.stringify(assetLibExports)};
+    const serviceExportTargets = ${JSON.stringify(serviceExportTargets)};
+    const pluginEntries = ${JSON.stringify(pluginEntries)};
+    const smokeFiles = ${JSON.stringify(smokeFiles)};
+
+    for (const specifier of assetLibExports) {
+      const mod = await import(specifier);
+      assert.ok(Object.keys(mod).length > 0, "Empty export: " + specifier);
+    }
+    for (const [sub, target] of serviceExportTargets) {
+      const mod = await import(pathToFileURL(resolve("packages/service", target)).href);
+      if (sub !== "./embedded") {
+        assert.ok(Object.keys(mod).length > 0, "Empty service export: " + sub);
+      }
+    }
+    for (const entry of pluginEntries) {
+      const mod = await import(pathToFileURL(resolve(entry)).href);
+      assert.ok(Object.keys(mod).length > 0, "Empty plugin entry: " + entry);
+    }
+    for (const rel of smokeFiles) {
+      await import(pathToFileURL(resolve(rel)).href);
+    }
+
+    // One smoke call per published package against the unpacked tarballs.
+    const {entityPicture} = await import("@solarcloud7/clusterio-asset-library/entities");
+    const pic = entityPicture({type: "solar-panel", name: "solar-panel", picture: {filename: "__base__/a.png", width: 32, height: 32}});
+    assert.equal(pic.layers.length, 1);
+    assert.deepEqual(pic.gaps, []);
+
+    const {openService} = await import(pathToFileURL(resolve("packages/service/src/index.js")).href);
+    const svcDir = await mkdtemp(join(tmpdir(), "asset-service-smoke-"));
+    const svc = await openService({directory: svcDir});
+    try {
+      assert.deepEqual(await svc.list(), []);
+    } finally {
+      await svc.close();
+      await rm(svcDir, {recursive: true, force: true});
+    }
+
+    const {default: setupController} = await import(pathToFileURL(resolve("packages/plugin/controller/index.js")).href);
+    assert.equal(typeof setupController, "function");
+
+    // embedded.js registers a top-level process.once("message") listener.
+    process.exit(0);
+  `], {cwd: workspace, stdio: "inherit"});
+  const helpOut = execFileSync(process.execPath, ["packages/service/cli/main.js", "--help"], {cwd: workspace, encoding: "utf8"});
+  assert.ok(helpOut.includes("serve"), "service CLI --help missing usage output");
   // Reject accidental static imports of the optional renderer, ZIP backend or Clusterio.
   execFileSync(process.execPath, ["--input-type=module", "-e", `
     import {registerHooks} from "node:module";

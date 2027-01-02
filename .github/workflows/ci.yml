@@ -19,16 +19,135 @@ concurrency:
   cancel-in-progress: ${{ github.event_name != 'workflow_dispatch' }}
 
 jobs:
-  verify:
-    name: ${{ matrix.check }}
+  changes:
     runs-on: ubuntu-latest
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        check: [test, controller, browser]
+    timeout-minutes: 5
+    outputs:
+      selectors: ${{ steps.filter.outputs.selectors }}
+      service: ${{ steps.filter.outputs.service }}
+      controller: ${{ steps.filter.outputs.controller }}
+      browser_selectors: ${{ steps.filter.outputs.browser_selectors }}
+      browser_plugin: ${{ steps.filter.outputs.browser_plugin }}
+      package: ${{ steps.filter.outputs.package }}
     steps:
       - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        if: github.event_name == 'pull_request'
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Classify changed paths by dependency
+        id: filter
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          node --input-type=module -e '
+            import {execFileSync} from "node:child_process";
+            import {appendFileSync} from "node:fs";
+
+            const keys = ["selectors", "service", "controller", "browser_selectors", "browser_plugin", "package"];
+            const out = Object.fromEntries(keys.map(k => [k, false]));
+            const all = () => { for (const k of keys) out[k] = true; };
+
+            if (process.env.EVENT_NAME !== "pull_request") {
+              all();
+            } else {
+              const base = process.env.BASE_SHA;
+              let diff = "";
+              try {
+                diff = execFileSync("git", ["diff", "--name-only", `${base ? base : "HEAD~1"}...HEAD`], {encoding: "utf8"});
+              } catch {
+                all();
+              }
+              const files = diff.trim().split(/\r?\n/).filter(Boolean);
+              if (!files.length) all();
+
+              const isShared = f =>
+                f === "package.json" ||
+                f === "pnpm-lock.yaml" ||
+                f === "pnpm-workspace.yaml" ||
+                /^eslint\.config\./.test(f) ||
+                f === ".github/workflows/ci.yml" ||
+                f.startsWith("ci/") ||
+                f.startsWith("contracts/") ||
+                f.startsWith("test/fixtures/") ||
+                f.startsWith("test/types/") ||
+                f === "cli.js";
+
+              const isIgnored = f =>
+                f === ".gitignore" ||
+                f.startsWith(".agents/") ||
+                f.startsWith(".vscode/") ||
+                (f.endsWith(".md") && f !== "docs/selectors.md");
+
+              for (const f of files) {
+                if (isShared(f)) {
+                  all();
+                  break;
+                }
+                if (isIgnored(f)) continue;
+                if (/^packages\/asset-library\/(?:belts|entities|images|machines|natural|offline|pipes|rails|vehicles)\//.test(f)) {
+                  out.selectors = true;
+                  out.service = true;
+                  out.browser_selectors = true;
+                  out.package = true;
+                } else if (
+                  f === "packages/asset-library/package.json" ||
+                  /^packages\/asset-library\/(?:client|reader)\//.test(f) ||
+                  /^packages\/asset-library\/(?:index|errors|provider|testing)\./.test(f)
+                ) {
+                  out.selectors = true;
+                  out.service = true;
+                  out.controller = true;
+                  out.browser_plugin = true;
+                  out.package = true;
+                  if (f === "packages/asset-library/package.json") out.browser_selectors = true;
+                } else if (/^packages\/asset-library\/test\/.*\.test\.js$/.test(f)) {
+                  out.selectors = true;
+                } else if (/^packages\/asset-library\/test\/.*\.browser\.mjs$/.test(f)) {
+                  out.browser_selectors = true;
+                } else if (f === "docs/selectors.md") {
+                  out.selectors = true;
+                } else if (f.startsWith("packages/service/")) {
+                  out.service = true;
+                  out.controller = true;
+                  out.browser_plugin = true;
+                  out.package = true;
+                } else if (
+                  /^test\/[^/]+\.test\.js$/.test(f) ||
+                  f.startsWith("test/contracts/") ||
+                  f.startsWith("test/end-to-end/")
+                ) {
+                  out.service = true;
+                } else if (
+                  f.startsWith("packages/plugin/web/") ||
+                  /^packages\/plugin\/test\/.*\.browser\.mjs$/.test(f) ||
+                  f === "packages/plugin/test/dashboard-site.mjs"
+                ) {
+                  out.browser_plugin = true;
+                  out.package = true;
+                } else if (f.startsWith("packages/plugin/")) {
+                  out.controller = true;
+                  out.browser_plugin = true;
+                  out.package = true;
+                } else {
+                  all();
+                  break;
+                }
+              }
+            }
+
+            const lines = keys.map(k => `${k}=${out[k]}`).join("\n") + "\n";
+            console.log(lines.trim());
+            appendFileSync(process.env.GITHUB_OUTPUT, lines);
+          '
+
+  lint:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - &checkout_full
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           persist-credentials: false
@@ -43,28 +162,84 @@ jobs:
       - &install
         run: pnpm install --frozen-lockfile
       - name: Check JavaScript syntax
-        if: matrix.check == 'test'
         run: git ls-files -z -- '*.js' '*.mjs' | xargs -0 -n1 node --check
-      - name: Look for mistakes that the tests can miss
-        if: matrix.check == 'test'
-        run: pnpm run lint
-      - name: Test standalone service, client and offline tools
-        if: matrix.check == 'test'
-        run: pnpm run test:types && pnpm run test:standalone
-      - name: Test controller integration
-        if: matrix.check == 'controller'
-        run: pnpm run test:controller
-      - name: Test the pages in a browser
-        if: matrix.check == 'browser'
-        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser
+      - name: Lint, typecheck, and check scripts and docs
+        run: pnpm run lint && pnpm run test:types && node --test test/scripts.test.js
 
-  package:
+  selectors:
+    needs: changes
+    if: needs.changes.outputs.selectors == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout_full
+      - *pnpm
+      - *node
+      - *install
+      - name: Test offline selectors and layer renderer
+        run: pnpm run test:selectors
+
+  service:
+    needs: changes
+    if: needs.changes.outputs.service == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    steps:
+      - *checkout_full
+      - *pnpm
+      - *node
+      - *install
+      - name: Test standalone service, contracts, and client
+        run: pnpm run test:service
+
+  controller:
+    needs: changes
+    if: needs.changes.outputs.controller == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout_full
+      - *pnpm
+      - *node
+      - *install
+      - name: Test controller integration
+        run: pnpm run test:controller
+
+  browser-selectors:
+    needs: changes
+    if: needs.changes.outputs.browser_selectors == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout_full
+      - *pnpm
+      - *node
+      - *install
+      - name: Test offline selector browser modules
+        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser:selectors
+
+  browser-plugin:
+    needs: changes
+    if: needs.changes.outputs.browser_plugin == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - *checkout_full
+      - *pnpm
+      - *node
+      - *install
+      - name: Test Clusterio plugin pages in Chromium
+        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser:plugin
+
+  package:
+    needs: changes
+    if: needs.changes.outputs.package == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
     outputs:
       artifact_id: ${{ steps.archive.outputs.artifact-id }}
     steps:
-      - *checkout
+      - *checkout_full
       - *pnpm
       - *node
       - *install
@@ -83,3 +258,41 @@ jobs:
             dist/asset-library/release.json
           if-no-files-found: error
           retention-days: 30
+
+  ci-ok:
+    needs: [changes, lint, selectors, service, controller, browser-selectors, browser-plugin, package]
+    if: always()
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      RESULTS_JSON: ${{ toJSON(needs) }}
+    steps:
+      - name: Verify every required or triggered job succeeded
+        run: |
+          node --input-type=module -e '
+            const needs = JSON.parse(process.env.RESULTS_JSON);
+            const map = {
+              selectors: "selectors",
+              service: "service",
+              controller: "controller",
+              "browser-selectors": "browser_selectors",
+              "browser-plugin": "browser_plugin",
+              package: "package",
+            };
+            const failures = [];
+            for (const req of ["changes", "lint"]) {
+              if (needs[req]?.result !== "success") failures.push(`${req}: ${needs[req]?.result}`);
+            }
+            const outputs = needs.changes?.outputs ?? {};
+            for (const [job, outKey] of Object.entries(map)) {
+              const result = needs[job]?.result;
+              const wanted = outputs[outKey] === "true";
+              if (wanted && result !== "success") failures.push(`${job}: expected success, got ${result}`);
+              if (!wanted && result !== "skipped") failures.push(`${job}: expected skipped, got ${result}`);
+            }
+            if (failures.length) {
+              console.error("CI gate failed:\n" + failures.join("\n"));
+              process.exit(1);
+            }
+            console.log("ci-ok: all required and triggered jobs succeeded; skips matched change filter.");
+          '
