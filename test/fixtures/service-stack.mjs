@@ -101,3 +101,21 @@ export function lockFolder(folder) {
   else chmodSync(folder, 0o555);
   return () => windows ? icacls("/remove:d", "*S-1-1-0") : chmodSync(folder, 0o755);
 }
+
+export function waitForCatalog(provider, id = 1, parentSignal, timeoutMs = 5000) {
+  if (provider.catalog(id)) return Promise.resolve();
+  const signal = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  return new Promise((resolve, reject) => {
+    const finish = (fn, value) => {
+      off();
+      signal.removeEventListener("abort", onAbort);
+      fn(value);
+    };
+    const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog ${id}: ${JSON.stringify(provider.status(id))}`));
+    const off = provider.onCatalogChanged(() => {
+      if (provider.catalog(id)) finish(resolve);
+    });
+    signal.addEventListener("abort", onAbort, {once: true});
+    if (provider.catalog(id)) finish(resolve);
+  });
+}

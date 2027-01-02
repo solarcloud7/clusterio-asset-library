@@ -8,6 +8,7 @@ import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {emitDump} from "../../../test/fixtures/installation.mjs";
 import {scenario, simulateFactorio} from "../../../test/fixtures/lifecycle.mjs";
+import {waitForCatalog} from "../../../test/fixtures/service-stack.mjs";
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
 import {LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
@@ -83,24 +84,6 @@ export function icon(seed, side = 64) {
     png.data.set([seed * 37 % 256, x * 255 / side, seed * 91 % 256, inside ? 255 : 0], (y * side + x) * 4);
   }
   return PNG.sync.write(png);
-}
-
-export function waitForCatalog(provider, id = 1, parentSignal, timeoutMs = 5000) {
-  if (provider.catalog(id)) return Promise.resolve();
-  const signal = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
-  return new Promise((resolve, reject) => {
-    const finish = (fn, value) => {
-      off();
-      signal.removeEventListener("abort", onAbort);
-      fn(value);
-    };
-    const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog ${id}: ${JSON.stringify(provider.status(id))}`));
-    const off = provider.onCatalogChanged(() => {
-      if (provider.catalog(id)) finish(resolve);
-    });
-    signal.addEventListener("abort", onAbort, {once: true});
-    if (provider.catalog(id)) finish(resolve);
-  });
 }
 
 // The controller's default pack, resolved from generated icons. Each entry in items is a category's

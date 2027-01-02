@@ -4,13 +4,12 @@ import {join} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {pipePictures} from "@solarcloud7/clusterio-asset-library/pipes";
 import setupController from "../../packages/plugin/controller/index.js";
-import {waitForCatalog} from "../../packages/plugin/test/artwork-fixture.mjs";
 import {listen} from "../../packages/service/src/index.js";
 import {fixtureSources} from "../fixtures/open-chat-relay.mjs";
 import {emitDump, image} from "../fixtures/installation.mjs";
 import {prototypes} from "../fixtures/lifecycle.mjs";
 import {plant} from "../fixtures/plant.mjs";
-import {openInstallStack, openStack} from "../fixtures/service-stack.mjs";
+import {openInstallStack, openStack, waitForCatalog} from "../fixtures/service-stack.mjs";
 
 // A service with the generated mod of the Chat Relay contract.
 export async function open(t, options) {
