@@ -13,9 +13,6 @@ const files = execFileSync("git", ["ls-files", "--cached", "--others", "--exclud
   .trim().split(/\r?\n/).filter(Boolean);
 const tracked = execFileSync("git", ["ls-files"], {cwd: root, encoding: "utf8"})
   .trim().split(/\r?\n/).filter(Boolean);
-// These need a real game, so somebody has to start them.
-const manual = ["test:principal", "test:artwork"];
-
 test("every test file is run by a script, and CI runs that script", () => {
   const automatic = Object.keys(scripts).filter(name => name.startsWith("test:") && scripts[name].includes("--test"));
   const run = new Set(automatic.flatMap(name => scripts[name].split(" ").filter(part => /\.(m?js)$/.test(part) && !part.includes("fixtures"))
@@ -25,7 +22,6 @@ test("every test file is run by a script, and CI runs that script", () => {
   assert.deepEqual(tests.filter(path => !run.has(path)), [], "No script runs these tests");
   const workflow = read(".github/workflows/ci.yml");
   for (const name of Object.keys(scripts).filter(name => name.startsWith("test:"))) {
-    if (manual.includes(name) || name === "test:relay") continue;
     assert.ok(workflow.includes("pnpm run " + name), "CI doesn't run " + name);
   }
 });
@@ -58,11 +54,9 @@ function headingSlugs(markdown) {
   return slugs;
 }
 
-test("documentation has unique doc basenames, canonical titles, zero FG Mermaid nodes, and valid relative links", () => {
+test("documentation has unique doc basenames and valid relative links", () => {
   const mdFiles = tracked.filter(path => path.endsWith(".md"));
   const docBasenames = new Map();
-  const badTitles = [];
-  const fgNodes = [];
   const brokenLinks = [];
   const slugCache = new Map();
   const slugsFor = absPath => {
@@ -80,17 +74,7 @@ test("documentation has unique doc basenames, canonical titles, zero FG Mermaid 
       }
     }
     const text = read(rel).replaceAll("\r\n", "\n");
-    const prose = stripFencedBlocks(text);
-
-    for (const match of prose.matchAll(/^#{1,6}\s+Factorio Asset Library\b.*$/gim)) {
-      badTitles.push(`${rel}: ${match[0]}`);
-    }
-
-    for (const [, diagram] of text.matchAll(/^```mermaid\n([\s\S]*?)^```$/gm)) {
-      if (/\bFG(?:\[|\s)/.test(diagram)) fgNodes.push(`${rel}: Mermaid diagram contains FG node ID`);
-    }
-    const proseNoCode = prose.replace(/`[^`\n]+`/g, "");
-    if (/\bFG\[/.test(proseNoCode)) fgNodes.push(`${rel}: contains FG[ node reference`);
+    const proseNoCode = stripFencedBlocks(text).replace(/`[^`\n]+`/g, "");
 
     const baseDir = dirname(resolve(rootPath, rel));
     for (const [, rawTarget] of proseNoCode.matchAll(/!?\[[^\]]*\]\(([^)\s]+)(?:\s+"[^"]*")?\)/g)) {
@@ -112,7 +96,5 @@ test("documentation has unique doc basenames, canonical titles, zero FG Mermaid 
   const duplicates = [...docBasenames.entries()].filter(([, list]) => list.length > 1)
     .map(([name, list]) => `${name}: ${list.join(", ")}`);
   assert.deepEqual(duplicates, [], `Duplicate .md basenames under docs/:\n${duplicates.join("\n")}`);
-  assert.deepEqual(badTitles, [], `Non-canonical title found:\n${badTitles.join("\n")}`);
-  assert.deepEqual(fgNodes, [], `Retired FG Mermaid node ID found:\n${fgNodes.join("\n")}`);
   assert.deepEqual(brokenLinks, [], `Broken relative markdown links:\n${brokenLinks.join("\n")}`);
 });

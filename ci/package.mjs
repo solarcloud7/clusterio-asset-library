@@ -173,10 +173,6 @@ try {
     const pack = await AssetLibrary.openCatalog({...target, directory: "."});
     if ((await pack.getIcon({type, name}))?.width !== 64) throw Error("Catalog reader unavailable");
   `], {cwd: workspace, stdio: "inherit"});
-  if (process.argv.includes("--relay")) {
-    const {runRelay} = await import("./consumers.mjs");
-    await runRelay(workspace);
-  }
   const tag = process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME
     : "v" + versions.get("@solarcloud7/clusterio-asset-library");
   await saveTested(workspace, tag);
