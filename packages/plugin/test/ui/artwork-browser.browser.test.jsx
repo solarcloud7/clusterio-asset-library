@@ -87,12 +87,34 @@ test("Fit and Actual size toggle view, small images use crisp rendering, and Fet
   await page.getByRole("button", {name: /wide\.png/}).click();
 
   const img = page.getByRole("region", {name: "Image preview"}).getByRole("img");
-  await expect.element(img).toHaveClass(/al-fit/);
-  await page.getByText("Actual size", {exact: true}).click();
-  await expect.element(img).toHaveClass(/al-actual/);
+  await expect.element(img).toBeVisible();
+  await expect.poll(() => {
+    const el = img.element();
+    return el.complete && el.naturalWidth === 1024;
+  }).toBe(true);
+  const stage = () => document.querySelector(".al-stage");
+  expect(getComputedStyle(img.element()).objectFit).toBe("contain");
+  expect(stage().scrollWidth).toBeLessThanOrEqual(stage().clientWidth);
+  expect(stage().scrollHeight).toBeLessThanOrEqual(stage().clientHeight);
 
+  await page.getByText("Actual size", {exact: true}).click();
+  await expect.poll(() => {
+    const rect = img.element().getBoundingClientRect();
+    return [Math.round(rect.width), Math.round(rect.height)];
+  }).toEqual([1024, 512]);
+  expect(stage().scrollWidth).toBeGreaterThan(stage().clientWidth);
+  expect(stage().scrollHeight).toBeGreaterThan(stage().clientHeight);
+
+  await page.getByText("Fit", {exact: true}).click();
   await page.getByRole("button", {name: /small\.png/}).click();
-  await expect.element(img).toHaveClass(/al-small/);
+  await expect.poll(() => {
+    const el = img.element();
+    return el.complete && el.naturalWidth === 32;
+  }).toBe(true);
+  const smallRect = img.element().getBoundingClientRect();
+  expect(smallRect.width).toBeGreaterThan(32);
+  expect(smallRect.height).toBeGreaterThan(32);
+  expect(getComputedStyle(img.element()).imageRendering).toBe("pixelated");
   const callsBefore = revokeSpy.mock.calls.length;
   await page.getByRole("button", {name: "Fetch again"}).click();
   await expect.element(page.getByText(/Read 2 at/)).toBeVisible();
@@ -181,6 +203,42 @@ test("search reports matches, no matches, unsupported PNGs, and ignores late rea
     await Promise.resolve();
   });
   expect(document.querySelector("[data-fact='path']")?.textContent).toBe("graphics/small.png");
+});
+
+test("Files view indexes multi-page folders and paginates folder and search results with Show more", async () => {
+  const manyFiles = Array.from({length: 250}, (_, i) => ({
+    path: "graphics/icon-" + String(i).padStart(3, "0") + ".png",
+    width: 32,
+    height: 32,
+    size: 256,
+    sha256: "a".repeat(64),
+  }));
+  const sourceMany = {...sourceA, count: manyFiles.length};
+  const client = createBrowserClient({
+    listSources: vi.fn(async () => [sourceMany]),
+    listArtwork: vi.fn(async (id, {search = "", offset = 0, limit = 200}) => {
+      const filtered = search ? manyFiles.filter(f => f.path.includes(search)) : manyFiles;
+      return {files: filtered.slice(offset, offset + limit), total: filtered.length};
+    }),
+  });
+  await openFilesTab(client);
+  await page.getByRole("button", {name: /graphics/}).click();
+  await expect.poll(() => client.listArtwork.mock.calls.some(([, arg]) => arg.search === "" && arg.offset === 0)).toBe(true);
+  await expect.poll(() => client.listArtwork.mock.calls.some(([, arg]) => arg.search === "" && arg.offset === 200)).toBe(true);
+  await expect.element(page.getByText("250 PNGs in this folder, 250 in this source")).toBeVisible();
+  expect(document.querySelectorAll(".al-files .al-row").length).toBe(200);
+
+  await page.getByRole("button", {name: "Show more"}).click();
+  await expect.poll(() => document.querySelectorAll(".al-files .al-row").length).toBe(250);
+
+  await userEvent.fill(page.getByLabelText("Search by path"), "icon-");
+  await expect.element(page.getByText("250 matches")).toBeVisible();
+  expect(document.querySelectorAll(".al-files .al-row").length).toBe(200);
+  expect(client.listArtwork.mock.calls.some(([, arg]) => arg.search === "icon-" && arg.offset === 200)).toBe(false);
+
+  await page.getByRole("button", {name: "Show more"}).click();
+  await expect.poll(() => document.querySelectorAll(".al-files .al-row").length).toBe(250);
+  expect(client.listArtwork).toHaveBeenCalledWith(sourceMany.id, expect.objectContaining({search: "icon-", offset: 200}));
 });
 
 test("narrow viewport and tab switching keep state usable", async () => {

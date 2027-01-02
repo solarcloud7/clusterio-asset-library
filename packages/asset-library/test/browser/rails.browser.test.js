@@ -4,6 +4,25 @@ import * as rails from "../../rails/index.js";
 import signalsSource from "../../rails/signals.js?raw";
 
 const types = ["straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"];
+const pieces = ["stone_path_background", "stone_path", "ties", "backplates", "metals"];
+const headings = [0, 2, 4, 6, 8, 10, 12, 14];
+const digits = ({columns1}) => pieces.map(piece => columns1[piece]).join("");
+
+function sweep(profile, left, top) {
+  const result = [];
+  for (const type of types) for (const direction of headings) {
+    const curve = type.startsWith("curved"), diagonal = type === "straight-rail" && direction % 4 === 2;
+    if (!curve && direction > 6) continue;
+    const x = diagonal || type === "curved-rail-a" && direction % 8 > 2 ? 0 : 1;
+    const y = diagonal || type === "curved-rail-a" && direction % 8 < 4 ? 0 : 1;
+    for (let row = 0; row < 48; row++) for (let column = 0; column < 48; column++) {
+      result.push(digits(rails.groundColumns(profile,
+        {type, name: type, direction, x: left + x + 2 * column, y: top + y + 2 * row})));
+    }
+  }
+  return result;
+}
+
 const pack = (revision, prototypeChecksum, firstId) => ({
   revision: revision.repeat(64),
   build: 88022,
@@ -11,7 +30,7 @@ const pack = (revision, prototypeChecksum, firstId) => ({
   definitionIdentity: {build: 88022, prototypeChecksum},
   ruleVersion: rails.ruleVersion,
   gaps: [],
-  rows: types.flatMap((type, i) => [0, 2, 4, 6, 8, 10, 12, 14].map(direction => ({
+  rows: types.flatMap((type, i) => headings.map(direction => ({
     type,
     name: type,
     direction,
@@ -21,23 +40,17 @@ const pack = (revision, prototypeChecksum, firstId) => ({
   }))),
 });
 
-test("browser rail columns have no Node globals and match expected coordinates and limits", () => {
+test("browser rail columns have no Node globals and match expected coordinates and limits", async () => {
   expect(typeof Buffer).toBe("undefined");
   expect(typeof process).toBe("undefined");
 
   const profiles = [pack("a", "4281504388", 34), pack("b", "1359123014", 46)];
   const [{rows: [rail]}] = profiles;
-  let count = 0;
-  for (let i = 0; i < 48 * 48; i++) {
-    for (const {type, name, direction} of profiles[0].rows) {
-      for (const profile of profiles) {
-        const at = {type, name, direction, x: -170032 + i % 48 * 7.25, y: 240064 - Math.floor(i / 48) * 9};
-        const cols = Object.values(rails.groundColumns(profile, at).columns1);
-        count += cols.length;
-      }
-    }
-  }
-  expect(count).toBe(48 * 48 * 32 * 2 * 5);
+  const rows = sweep(profiles[0], -170032, 240064);
+  expect(rows.length).toBe(55_296);
+  const hashBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(rows.join(""))));
+  const digest = Array.from(hashBytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  expect(digest).toBe("9724164418a37bb36b378e10110f6475788ecd47b638fb13ed1177f22c30573e");
   expect(rails.uniformColumns(3)).toEqual({
     stone_path_background: 3,
     stone_path: 3,
@@ -47,8 +60,8 @@ test("browser rail columns have no Node globals and match expected coordinates a
   });
   expect(profiles.map(profile => Object.values(rails.groundColumns(profile, {...rail, x: -47, y: -47}).columns1)))
     .toEqual([[6, 1, 7, 6, 6], [4, 6, 8, 4, 4]]);
-  expect(rails.groundColumns(profiles[0], {...rail, x: -8388608, y: -8388608}).columns1).toBeDefined();
-  expect(rails.groundColumns(profiles[0], {...rail, x: 8388607.99609375, y: 8388607.99609375}).columns1).toBeDefined();
+  expect(digits(rails.groundColumns(profiles[0], {...rail, x: -8388608, y: -8388608}))).toBe("84477");
+  expect(digits(rails.groundColumns(profiles[0], {...rail, x: 8388607.99609375, y: 8388607.99609375}))).toBe("31766");
   expect(rails.profileGap(undefined)).toBeTruthy();
   expect(rails.profileGap({...profiles[0], ruleVersion: 0})).toBeTruthy();
   for (const [x, reason] of [[0.1, "Invalid rail position"], [8388608, "Rail position out of range"], ["0", "Invalid rail position"]]) {

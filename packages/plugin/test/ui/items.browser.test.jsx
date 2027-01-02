@@ -334,6 +334,130 @@ test("revoking permission clears loaded items and removes old tiles", async () =
   expect(document.querySelectorAll(".al-tile").length).toBe(0);
 });
 
+test("Show more appends pages with offset and snapshot while preserving loaded pictures and not retrying failed ones", async () => {
+  const manyItems = Array.from({length: 150}, (_, i) => ({
+    category: "item",
+    type: "item",
+    name: "item-" + String(i).padStart(3, "0"),
+    available: true,
+  }));
+  const pictureCalls = new Map();
+  const pngPromise = makePngBase64(32, 32, [90, 170, 240, 255]);
+  const client = createItemsClient({
+    listItems: vi.fn(async ({offset = 0, limit = 120}) => ({
+      snapshot: "snap-pages",
+      pack: packA,
+      offset,
+      total: manyItems.length,
+      categories: [{name: "item", count: manyItems.length}],
+      items: manyItems.slice(offset, offset + limit),
+    })),
+    pictures: vi.fn((snapshot, item, callback) => {
+      let active = true;
+      pictureCalls.set(item.name, (pictureCalls.get(item.name) ?? 0) + 1);
+      if (item.name === "item-000") {
+        queueMicrotask(() => { if (active) callback({error: new Error("Disk busy")}); });
+      } else {
+        pngPromise.then(png => {
+          if (active) callback({picture: {width: 32, height: 32, png}});
+        });
+      }
+      return () => { active = false; };
+    }),
+  });
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("150 in Space Age")).toBeVisible();
+  await expect.element(page.getByText("Some pictures couldn't be loaded")).toBeVisible();
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(120);
+  const item001Tile = page.getByRole("button", {name: /item-001/}).element();
+  await expect.poll(() => !!item001Tile.querySelector("img")).toBe(true);
+  const item000Calls = pictureCalls.get("item-000");
+  const item001Calls = pictureCalls.get("item-001");
+
+  await page.getByRole("button", {name: "Show more"}).click();
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(150);
+  expect(client.listItems).toHaveBeenCalledWith(expect.objectContaining({offset: 120, snapshot: "snap-pages"}));
+  expect(item001Tile.querySelector("img")).toBeTruthy();
+  expect(pictureCalls.get("item-001")).toBe(item001Calls);
+  expect(pictureCalls.get("item-000")).toBe(item000Calls);
+});
+
+test("off-screen item pictures wait until scrolled into view", async () => {
+  await page.viewport(1280, 600);
+  const manyItems = Array.from({length: 120}, (_, i) => ({
+    category: "item",
+    type: "item",
+    name: "item-" + String(i).padStart(3, "0"),
+    available: true,
+  }));
+  const requested = new Set();
+  const pngPromise = makePngBase64(32, 32, [90, 170, 240, 255]);
+  const client = createItemsClient({
+    listItems: vi.fn(async () => ({
+      snapshot: "snap-lazy",
+      pack: packA,
+      offset: 0,
+      total: manyItems.length,
+      categories: [{name: "item", count: manyItems.length}],
+      items: manyItems,
+    })),
+    pictures: vi.fn((snapshot, item, callback) => {
+      let active = true;
+      requested.add(item.name);
+      pngPromise.then(png => {
+        if (active) callback({picture: {width: 32, height: 32, png}});
+      });
+      return () => { active = false; };
+    }),
+  });
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("120 in Space Age")).toBeVisible();
+  await expect.poll(() => requested.has("item-000")).toBe(true);
+  expect(requested.has("item-119")).toBe(false);
+
+  document.querySelector(".al-grid li:last-child button").scrollIntoView();
+  await expect.poll(() => requested.has("item-119")).toBe(true);
+  await expect.poll(() => !!document.querySelector(".al-grid li:last-child img")).toBe(true);
+});
+
+test("opening an item from a replaced pack reloads the list when fresh picture reports changed", async () => {
+  let calls = 0;
+  const pngPromise = makePngBase64(32, 32, [90, 170, 240, 255]);
+  const client = createItemsClient({
+    listItems: vi.fn(async () => {
+      calls++;
+      const current = calls === 1 ? packA : packB;
+      return {
+        snapshot: calls === 1 ? "snap-a" : "snap-b",
+        pack: current,
+        offset: 0,
+        total: sampleItems.length,
+        categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+        items: sampleItems,
+      };
+    }),
+    pictures: vi.fn((snapshot, item, callback, options) => {
+      let active = true;
+      if (options?.fresh && snapshot === "snap-a") {
+        queueMicrotask(() => {
+          if (active) callback({error: Object.assign(new Error("Pack changed"), {state: "changed"})});
+        });
+      } else {
+        pngPromise.then(png => {
+          if (active) callback({picture: {width: 32, height: 32, png}});
+        });
+      }
+      return () => { active = false; };
+    }),
+  });
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+  await page.getByRole("button", {name: /iron-plate/}).click();
+  await expect.element(page.getByText("The pack changed, so its items were loaded again.")).toBeVisible();
+  await expect.element(page.getByText("3 in Bob's Pack")).toBeVisible();
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+});
+
 test("narrow viewport keeps item search and modal usable without overflow", async () => {
   await page.viewport(390, 844);
   const client = createItemsClient();
