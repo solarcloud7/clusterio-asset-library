@@ -458,6 +458,63 @@ test("opening an item from a replaced pack reloads the list when fresh picture r
   await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
 });
 
+test("background reload while modal is open past page 1 keeps shown pages, tile, and focus intact", async () => {
+  const manyItems = Array.from({length: 150}, (_, i) => ({
+    category: "item",
+    type: "item",
+    name: "item-" + String(i).padStart(3, "0"),
+    available: true,
+  }));
+  const pngPromise = makePngBase64(32, 32, [90, 170, 240, 255]);
+  let phase = "initial";
+  let calls = 0;
+  const client = createItemsClient({
+    listItems: vi.fn(async ({offset = 0, limit = 120, snapshot}) => {
+      calls++;
+      if (phase === "reloading" && snapshot === "snap-1") {
+        throw Object.assign(new Error("Pack changed"), {state: "changed"});
+      }
+      return {
+        snapshot: phase === "reloading" ? "snap-2" : "snap-1",
+        pack: packA,
+        offset,
+        total: manyItems.length,
+        categories: [{name: "item", count: manyItems.length}],
+        items: manyItems.slice(offset, offset + limit),
+      };
+    }),
+    pictures: vi.fn((snapshot, item, callback) => {
+      let active = true;
+      pngPromise.then(png => {
+        if (active) callback({picture: {width: 32, height: 32, png}});
+      });
+      return () => { active = false; };
+    }),
+  });
+  const {rerender} = await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(120);
+  await page.getByRole("button", {name: "Show more"}).click();
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(150);
+
+  const tile125 = page.getByRole("button", {name: /item-125/}).element();
+  tile125.scrollIntoView();
+  tile125.focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.poll(() => page.getByRole("dialog").element().contains(document.activeElement)).toBe(true);
+
+  phase = "reloading";
+  await rerender(<Items client={client} turn="true/2" onFirst={() => {}}/>);
+  await expect.poll(() => calls >= 5).toBe(true);
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(150);
+  expect(page.getByRole("button", {name: /item-125/}).element()).toBe(tile125);
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(tile125);
+});
+
 test("narrow viewport keeps item search and modal usable without overflow", async () => {
   await page.viewport(390, 844);
   const client = createItemsClient();

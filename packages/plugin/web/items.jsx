@@ -25,14 +25,26 @@ function useItems(client, {search, category, shown, turn}) {
   useEffect(() => {
     if (!loading) return undefined;
     let live = true;
-    const offset = items.length;
-    client.listItems({search, category, offset, limit: pageSize, snapshot: offset ? current.snapshot : undefined}).then(reply => {
-      if (!live) return;
-      if (!reply.items.length && offset < reply.total) throw new Error("The list of items ended early.");
-      setState(prev => ({key, queryKey, replyId: offset === 0 ? (prev.replyId ?? 0) + 1 : (prev.replyId ?? 0), ...reply, items: [...items, ...reply.items]}));
-    }).catch(failure => live && setState(prev => ({key, queryKey, replyId: prev.replyId ?? 0, items: [], error: failure})));
+    const initialOffset = items.length;
+    (async () => {
+      try {
+        let next = items;
+        let reply;
+        let snapshot = initialOffset ? current.snapshot : undefined;
+        do {
+          reply = await client.listItems({search, category, offset: next.length, limit: pageSize, snapshot});
+          if (!live) return;
+          if (!reply.items.length && next.length < reply.total) throw new Error("The list of items ended early.");
+          snapshot = reply.snapshot;
+          next = [...next, ...reply.items];
+        } while (next.length < Math.min(reply.total, shown));
+        setState(prev => ({key, queryKey, replyId: initialOffset === 0 ? (prev.replyId ?? 0) + 1 : (prev.replyId ?? 0), ...reply, offset: initialOffset, items: next}));
+      } catch (failure) {
+        if (live) setState(prev => ({key, queryKey, replyId: prev.replyId ?? 0, items: [], error: failure}));
+      }
+    })();
     return () => { live = false; };
-  }, [client, key, queryKey, loading, items.length]);
+  }, [client, key, queryKey, loading, items.length, shown]);
   // While the next answer is on its way, the last problem still counts, the filter keeps its choices,
   // and a background reload of the same query keeps tiles mounted so an open modal retains focus return.
   const keepGrid = loading && state.queryKey === queryKey && !state.error && state.items?.length > 0;
@@ -146,7 +158,6 @@ export function Items({client, turn, colors, onFirst}) {
     setOpen(true);
   }, []);
   const reload = useCallback(() => {
-    setShown(pageSize);
     setReloads(value => value + 1);
   }, []);
   const failed = useCallback(problem => {
@@ -174,6 +185,7 @@ export function Items({client, turn, colors, onFirst}) {
     if (known.current) setChanged(true);
     known.current = pack.revision;
     close();
+    setShown(pageSize);
     if (category && !categories.some(({name}) => name === category)) setCategory("");
   }, [snapshot]);
 

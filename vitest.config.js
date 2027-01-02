@@ -63,15 +63,7 @@ export default defineConfig({
           browser: {
             enabled: true,
             headless: true,
-            provider: playwright({
-              launchOptions: {
-                args: [
-                  "--disable-background-timer-throttling",
-                  "--disable-backgrounding-occluded-windows",
-                  "--disable-renderer-backgrounding",
-                ],
-              },
-            }),
+            provider: playwright(),
             instances: [{browser: "chromium"}],
           },
         },

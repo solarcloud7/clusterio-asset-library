@@ -4,7 +4,11 @@ import {age, plant, plantGrid, plantPixels} from "../../../../test/fixtures/plan
 
 test("browser renders juvenile and mature plant cells across a same-origin iframe OffscreenCanvas", async () => {
   const p = plant();
-  const states = [age(50), {...age(0), treeColorIndex: 2}, age(null)];
+  const cases = [
+    [age(50), {complete: true, gaps: [], layers: [[49, 30, 7, 254], [80, 42, 18, 255], [0, 0, 0, 0]]}],
+    [{...age(0), treeColorIndex: 2}, {complete: true, gaps: [], layers: [[80, 42, 18, 255], [0, 212, 0, 255]]}],
+    [age(null), {complete: false, gaps: [{part: "plant", field: "ticksUntilGrown", reason: "missing-growth-time"}], layers: []}],
+  ];
   const pixels = plantPixels();
 
   const frame = document.body.appendChild(document.createElement("iframe"));
@@ -17,13 +21,11 @@ test("browser renders juvenile and mature plant cells across a same-origin ifram
     expect(sheet.data instanceof Uint8ClampedArray).toBe(false);
 
     const readCrossFrame = ({region: {left, top, width, height}}) => canvas.getImageData(left, top, width, height).data;
-    const readDirect = ({region: {top}}) => pixels.subarray(top * 4, top * 4 + 4);
 
-    for (const state of states) {
+    for (const [state, expected] of cases) {
       const actual = await renderPlant(plantPicture(p, state), readCrossFrame);
-      const expected = await renderPlant(plantPicture(p, state), readDirect);
-      expect({complete: actual.complete, gaps: actual.gaps, layers: actual.layers.map(l => ({...l, rgba: [...l.rgba]}))})
-        .toEqual({complete: expected.complete, gaps: expected.gaps, layers: expected.layers.map(l => ({...l, rgba: [...l.rgba]}))});
+      expect({complete: actual.complete, gaps: actual.gaps, layers: actual.layers.map(l => [...l.rgba])})
+        .toEqual(expected);
     }
   } finally {
     frame.remove();
@@ -37,13 +39,15 @@ test("browser renders plant grid observations with ImageData sources", async () 
 
   const image = new globalThis.ImageData(new Uint8ClampedArray(data), width, height);
   const browserSources = {getTexture: () => ({width, height, toRGBA: () => image.data})};
-  const directSources = {getTexture: () => ({width, height, toRGBA: () => data})};
+  const flat = [];
 
   for (const state of observations) {
     const actual = await renderPlant(plantPicture(prototype, state), browserSources);
-    const expected = await renderPlant(plantPicture(prototype, state), directSources);
     expect(actual.complete).toBe(true);
-    expect({complete: actual.complete, gaps: actual.gaps, layers: actual.layers.map(l => ({...l, rgba: [...l.rgba]}))})
-      .toEqual({complete: expected.complete, gaps: expected.gaps, layers: expected.layers.map(l => ({...l, rgba: [...l.rgba]}))});
+    expect(actual.gaps).toEqual([]);
+    for (const l of actual.layers) flat.push(l.width, l.height, ...l.rgba);
   }
+  const hashBytes = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array(flat)));
+  const digest = Array.from(hashBytes, byte => byte.toString(16).padStart(2, "0")).join("");
+  expect(digest).toBe("180ee62b32b085e1279fdc37e706bc82fdc6c5889f72eb41b97332d3e9791956");
 });

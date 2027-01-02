@@ -146,6 +146,7 @@ test("live status events push with frozen clock and recover after disconnect", a
   const permissions = [ArtworkRequest.permission, LibraryStatusRequest.permission].join(",");
   await page.goto(site.url + "/asset-library?permissions=" + permissions);
   await expect(page.locator("[data-section='apps']")).toContainText("atlas");
+  await page.clock.pauseAt(Date.now() + 60_000);
 
   events.set(partsOf(makeReply("relay", 20)));
   await expect(page.locator("[data-section='apps']")).toContainText("relay");
