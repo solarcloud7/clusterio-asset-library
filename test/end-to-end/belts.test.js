@@ -1,14 +1,13 @@
 import assert from "node:assert/strict";
-import {readFile, writeFile} from "node:fs/promises";
+import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import Ajv from "ajv";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {beltFrame, beltParts} from "@solarcloud7/clusterio-asset-library/belts";
 import {layerRoles, pipePicture, pipePictures} from "@solarcloud7/clusterio-asset-library/pipes";
-import {listen, openService} from "../../packages/service/src/index.js";
 import {emitDump, image} from "../fixtures/installation.mjs";
-import {prototypes, scenario, settings} from "../fixtures/lifecycle.mjs";
+import {prototypes, settings} from "../fixtures/lifecycle.mjs";
+import {loadServiceSchema, openStack} from "../fixtures/service-stack.mjs";
 
 const sheet = "__base__/belt.png", pipes = "__base__/pipes.png";
 // Each frame is one pixel whose red says which row and frame it is.
@@ -39,29 +38,20 @@ async function run(binary, args, {cwd}) {
 }
 
 async function setup(t) {
-  const f = await scenario(t);
-  await writeFile(join(f.client, "data/base/belt.png"), beltPixels);
-  await writeFile(join(f.client, "data/base/pipes.png"), pipePixels);
-  let service, http;
-  async function start() {
-    service = await openService({...f.options, run});
-    http = await listen(service, {readToken: "read", port: http ? Number(new URL(http.url).port) : 0});
-  }
-  async function stop() {
-    await http.close();
-    await service.close();
-  }
-  await start();
-  t.after(stop);
-  await service.importInstallation(f.registration);
-  await service.importMod(f.paint, [f.bytes]);
-  await service.select("default", f.spec);
-  const connect = () => {
-    const client = AssetLibrary.connectService({url: http.url, token: "read"});
-    t.after(() => client.close());
-    return client;
+  const f = await openStack(t, {
+    run,
+    clientToken: null,
+    prepare: async base => {
+      await writeFile(join(base.client, "data/base/belt.png"), beltPixels);
+      await writeFile(join(base.client, "data/base/pipes.png"), pipePixels);
+    },
+  });
+  return {
+    spec: f.spec,
+    get service() { return f.service; },
+    connect: () => f.openClient("read"),
+    restart: () => f.restart({keepPort: true}),
   };
-  return {...f, connect, get service() { return service; }, async restart() { await stop(); await start(); }};
 }
 
 const redAt = async (picture, {left, top}) => (await picture.toRGBA())[(top * picture.width + left) * 4];
@@ -158,7 +148,7 @@ test("a second app, a restart and another pack add no work for a belt", async t 
 
 test("both answers follow the published contract", async t => {
   const f = await setup(t), ajv = new Ajv({strictRequired: false})
-    .addSchema(JSON.parse(await readFile(new URL("../../contracts/asset-service.v1.json", import.meta.url))), "api");
+    .addSchema(await loadServiceSchema(), "api");
   const {revision} = await f.service.pointer("default");
   assert.deepEqual(ajv.getSchema("api#/definitions/layerStyle").schema.properties.role.enum, layerRoles);
   for (const kind of ["belts", "pipes"]) {

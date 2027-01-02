@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import fs from "node:fs";
 import {cp, mkdir, readFile, rename, writeFile} from "node:fs/promises";
 import {dirname, join} from "node:path";
@@ -65,8 +64,8 @@ export async function saved(t, versions) {
   const first = await openService(f.options);
   try {
     const {revision} = await first.select(selection, spec, {packId: 1});
-    assert.ok(revision);
+    if (!revision) throw new Error("Setup fixture failed to select a revision");
     await first.declare("reader", {required: [icon]});
-    return {...f, revision, options: {...f.options, run: assert.fail}};
+    return {...f, revision, options: {...f.options, run: () => { throw new Error("Unexpected Factorio definition run"); }}};
   } finally { await first.close(); }
 }

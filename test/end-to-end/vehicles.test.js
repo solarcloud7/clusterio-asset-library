@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
-import {readFile, writeFile} from "node:fs/promises";
+import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
 import Ajv from "ajv";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {rampWheels, vehiclePicture, vehicleTypes} from "@solarcloud7/clusterio-asset-library/vehicles";
-import {listen, openService} from "../../packages/service/src/index.js";
 import {art, emitDump, image} from "../fixtures/installation.mjs";
-import {prototypes, scenario} from "../fixtures/lifecycle.mjs";
+import {prototypes} from "../fixtures/lifecycle.mjs";
+import {loadServiceSchema, openStack} from "../fixtures/service-stack.mjs";
 
 // Each picture is one pixel, whose red says which one it is. The body starts at 0, the wheels at 100 and the ramp at 200.
 const reds = {body: 0, wheel: 100, ramp: 200};
@@ -25,18 +24,15 @@ const vehicles = {
 };
 
 async function setup(t, more = {}) {
-  const f = await scenario(t);
-  for (const [name, count] of [["body", 8], ["wheel", 8], ["ramp", 32]]) {
-    await writeFile(join(f.client, "data/base/" + name + ".png"), image(Array.from({length: count}, (_, i) => reds[name] + i), 4));
-  }
   const all = {...vehicles, locomotive: {...vehicles.locomotive, ...more}};
-  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), ...all})});
-  const http = await listen(service, {readToken: "read"}), client = AssetLibrary.connectService({url: http.url, token: "read"});
-  t.after(async () => { await client.close(); await http.close(); await service.close(); });
-  await service.importInstallation(f.registration);
-  await service.importMod(f.paint, [f.bytes]);
-  await service.select("default", f.spec);
-  return {service, http, bytes: f.bytes, snapshot: await client.principal().snapshot()};
+  return openStack(t, {
+    prepare: async f => {
+      for (const [name, count] of [["body", 8], ["wheel", 8], ["ramp", 32]]) {
+        await writeFile(join(f.client, "data/base/" + name + ".png"), image(Array.from({length: count}, (_, i) => reds[name] + i), 4));
+      }
+    },
+    run: (binary, args, {cwd}) => emitDump(cwd, {...prototypes(), ...all}),
+  });
 }
 
 const byName = ({rows}) => Object.fromEntries(rows.map(row => [row.name, row]));
@@ -111,7 +107,7 @@ test("many vehicles let other requests have their turn", async t => {
 
 test("the answer is what the contract says", async t => {
   const {http, snapshot: {revision}} = await setup(t);
-  const schema = JSON.parse(await readFile(new URL("../../contracts/asset-service.v1.json", import.meta.url)));
+  const schema = await loadServiceSchema();
   const ajv = new Ajv({strictRequired: false, allowUnionTypes: true}).addSchema(schema, "api"), allows = ajv.getSchema("api#/definitions/vehicles");
   const reply = await fetch(http.url + "/v1/revisions/" + revision + "/vehicles", {headers: {authorization: "Bearer read"}});
   const answer = await reply.json();

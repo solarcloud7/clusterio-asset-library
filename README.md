@@ -56,6 +56,12 @@ Select static entity layers with zero Node imports via `@solarcloud7/clusterio-a
 
 ## Verify a Candidate
 
-- `pnpm test` — lint, TypeScript contract checks, selectors (`pnpm run test:selectors`), service/contracts (`pnpm run test:service`), and controller (`pnpm run test:controller`).
-- `pnpm run test:package` — packs all three public lockstep packages, builds the plugin bundle, verifies every runtime file and export, and runs package smoke checks in isolation.
-- `pnpm run test:browser:selectors` and `pnpm run test:browser:plugin` — run Playwright checks for offline selector modules and the plugin dashboard (install Chromium once from `packages/plugin` with `npx playwright install --only-shell chromium`).
+| Command | Scope |
+| --- | --- |
+| `pnpm test` | Lint, TypeScript contract checks, selectors (`test:selectors`), service/contracts (`test:service`), and controller (`test:controller`) |
+| `pnpm run test:browser:selectors` | Vitest Browser Mode checks for offline selector modules in Chromium |
+| `pnpm run test:ui` | Vitest Browser Mode checks for plugin React UI components in Chromium |
+| `pnpm run test:e2e` | Thin Playwright E2E smoke tests in the Clusterio plugin shell |
+| `pnpm run test:package` | Packs all three public lockstep packages, builds the plugin bundle, verifies every runtime file and export, and runs isolated smoke checks |
+
+Install Chromium once from the repo root with `pnpm exec playwright install --only-shell chromium`.

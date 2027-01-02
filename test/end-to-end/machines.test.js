@@ -2,11 +2,10 @@ import assert from "node:assert/strict";
 import {writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {machinePicture, pictureBounds} from "@solarcloud7/clusterio-asset-library/machines";
-import {listen, openService} from "../../packages/service/src/index.js";
 import {emitDump, image} from "../fixtures/installation.mjs";
-import {prototypes, scenario} from "../fixtures/lifecycle.mjs";
+import {prototypes} from "../fixtures/lifecycle.mjs";
+import {openStack} from "../fixtures/service-stack.mjs";
 
 const sheet = "__base__/tank.png";
 // Each frame is one pixel, whose red says which one it is: two bodies, then a cover for each side.
@@ -27,22 +26,17 @@ const pumps = {dry: idlePump(sheet), broken: idlePump("__base__/missing.png"),
   shifted: {...idlePump(sheet), animations: {filename: sheet, width: 6, height: 1, scale: 0.5, shift: [-1.5 / 64, 0.5 / 64]}}};
 
 async function setup(t) {
-  const f = await scenario(t);
-  await writeFile(join(f.client, "data/base/tank.png"), pixels);
   const reactor = filename => ({type: "reactor", picture: {filename: sheet, size: 1},
     heat_buffer: {minimum_glow_temperature: 50, connections: [{position: [0, 0], direction: 0}, {position: [0, 0], direction: 4}]},
     connection_patches_disconnected: {sheet: {filename, size: 1, x: 2, variation_count: 2}}});
   const mixer = {type: "assembling-machine", graphics_set: {animation: {filename: sheet, size: 1},
     working_visualisations: [{always_draw: true, apply_recipe_tint: "secondary", animation: {filename: sheet, size: 1, x: 1}}]}};
-  const service = await openService({...f.options, run: (binary, args, {cwd}) => emitDump(cwd,
-    {...prototypes(), "storage-tank": tanks, pump: pumps, "assembling-machine": {mixer},
-      reactor: {tower: reactor(sheet), broken: reactor("__base__/gone.png")}})});
-  const http = await listen(service, {readToken: "read"}), client = AssetLibrary.connectService({url: http.url, token: "read"});
-  t.after(async () => { await client.close(); await http.close(); await service.close(); });
-  await service.importInstallation(f.registration);
-  await service.importMod(f.paint, [f.bytes]);
-  await service.select("default", f.spec);
-  return {service, snapshot: await client.principal().snapshot()};
+  return openStack(t, {
+    prepare: f => writeFile(join(f.client, "data/base/tank.png"), pixels),
+    run: (binary, args, {cwd}) => emitDump(cwd,
+      {...prototypes(), "storage-tank": tanks, pump: pumps, "assembling-machine": {mixer},
+        reactor: {tower: reactor(sheet), broken: reactor("__base__/gone.png")}}),
+  });
 }
 
 const redAt = async (picture, {left, top}) => (await picture.toRGBA())[(top * picture.width + left) * 4];

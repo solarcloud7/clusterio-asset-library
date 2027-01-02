@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import childProcess from "node:child_process";
 import {EventEmitter, once} from "node:events";
-import {chmodSync} from "node:fs";
 import {mkdir, mkdtemp, readdir, realpath, rm, symlink, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {syncBuiltinESMExports} from "node:module";
@@ -11,6 +10,7 @@ import {test} from "node:test";
 import {AsyncHook, ModPack} from "@clusterio/lib";
 import {listen, openService} from "@solarcloud7/factorio-asset-service";
 import {scenario} from "../../../test/fixtures/lifecycle.mjs";
+import {lockFolder} from "../../../test/fixtures/service-stack.mjs";
 import setupController from "../controller/index.js";
 import {recorder} from "./artwork-fixture.mjs";
 import {failureLog} from "../controller/failures.js";
@@ -315,21 +315,12 @@ test("an account is tested, and the page learns that it works without ever seein
   assert.equal((await settled()).accountError, null);
 });
 
-// Forbid adding anything to an empty folder, the way each system does it. It can still be deleted.
-function lock(folder) {
-  const windows = process.platform === "win32";
-  const icacls = (...args) => childProcess.execFileSync(join(process.env.SystemRoot, "System32", "icacls.exe"), [folder, ...args], {stdio: "ignore"});
-  if (windows) icacls("/deny", "*S-1-1-0:(WD,AD)");
-  else chmodSync(folder, 0o555);
-  return () => windows ? icacls("/remove:d", "*S-1-1-0") : chmodSync(folder, 0o755);
-}
-
 test("a folder for Factorio versions that can't be written is refused", {skip: process.getuid?.() === 0}, async t => {
   const f = await controllerWith(t), folder = join(f.directory, "read-only");
   const ask = path => f.control.send(new GameFolderRequest({path}));
   await f.ready();
   await mkdir(folder);
-  const unlock = lock(folder);
+  const unlock = lockFolder(folder);
   for (const path of [folder, join(folder, "games")]) {
     assert.deepEqual(await ask(path), {error: "The controller can't write to this folder."});
   }

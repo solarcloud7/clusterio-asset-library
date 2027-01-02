@@ -1,46 +1,48 @@
 import assert from "node:assert/strict";
-import {mkdir, mkdtemp, readdir, readFile, rm, unlink, writeFile} from "node:fs/promises";
-import {tmpdir} from "node:os";
+import {readdir, readFile, unlink, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
-import {PNG} from "pngjs";
 import sharp from "sharp";
-import yazl from "yazl";
+import {zipFiles} from "../../../test/fixtures/installation.mjs";
 import {AssetLibrary} from "../index.js";
 import {entityPicture} from "../entities/index.js";
-import {verifyRenderedImage} from "../offline/cache.js";
+import {openCache, verifyRenderedImage} from "../offline/cache.js";
 import {compositeLayer, createLayerRenderer} from "../offline/index.js";
-
-function makePng(width, height, rgba) {
-  const png = new PNG({width, height});
-  for (let y = 0; y < height; y++) {
-    for (let x = 0; x < width; x++) {
-      const c = typeof rgba === "function" ? rgba(x, y) : rgba;
-      const i = (y * width + x) * 4;
-      png.data[i] = c[0]; png.data[i + 1] = c[1]; png.data[i + 2] = c[2]; png.data[i + 3] = c[3];
-    }
-  }
-  return PNG.sync.write(png);
-}
+import {makePng, pixelAt, tempTextureRoot} from "./helpers.mjs";
 
 async function writeZip(zipPath, entries) {
-  const zip = new yazl.ZipFile();
-  for (const [name, buf] of entries) zip.addBuffer(buf, name);
-  zip.end();
-  const chunks = [];
-  for await (const chunk of zip.outputStream) chunks.push(chunk);
-  await writeFile(zipPath, Buffer.concat(chunks));
+  await writeFile(zipPath, await zipFiles(entries));
 }
 
-const pixelAt = (buf, w, x, y) => [...buf.subarray((y * w + x) * 4, (y * w + x) * 4 + 4)];
-
-test("verifyRenderedImage validates rectangular dimensions and rejects empty buffers when disallowed", () => {
+test("verifyRenderedImage validates rectangular and square dimensions, buffer length, and rejects empty buffers when disallowed", async t => {
   const rect = Buffer.alloc(2 * 3 * 4);
   rect[3] = 255;
   rect[7] = 128;
   assert.deepEqual(verifyRenderedImage({width: 2, height: 3, data: rect}, {width: 2, height: 3}), {opaquePixels: 2});
   assert.throws(() => verifyRenderedImage({width: 2, height: 3, data: rect}, {width: 3, height: 2}));
   assert.throws(() => verifyRenderedImage({width: 2, height: 3, data: Buffer.alloc(24)}, {width: 2, height: 3}, {allowEmpty: false}));
+  assert.throws(() => verifyRenderedImage({width: 0, height: 0, data: new Uint8Array(0)}, 0));
+  assert.throws(() => verifyRenderedImage({width: 4, height: 4, data: new Uint8Array(12)}, 4));
+  assert.doesNotThrow(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2));
+  assert.throws(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2, {allowEmpty: false}));
+
+  const {baseDir: dir, cacheDir} = await tempTextureRoot(t, "asset-cache-gate-");
+  const cache = await openCache({
+    directory: dir,
+    cacheDirectory: cacheDir,
+    game: "2.1.25",
+    mods: [{name: "base", version: "2.1.25"}],
+  });
+  await assert.rejects(
+    cache.materialize({key: "a".repeat(64), size: 2}, async () => ({
+      width: 2,
+      height: 2,
+      data: new Uint8Array(8), // truncated RGBA buffer
+    })),
+    /RGBA buffer length/,
+  );
+  assert.deepEqual(await readdir(join(cacheDir, "objects")), []);
+  assert.deepEqual(await readdir(join(cacheDir, "recipes")), []);
 });
 
 test("compositeLayer handles straight-alpha, additive blend, tinting, clipping, and validation", () => {
@@ -72,12 +74,10 @@ test("compositeLayer handles straight-alpha, additive blend, tinting, clipping, 
 });
 
 test("createLayerRenderer renders layers, skips unresolved color masks, downsamples 64->32, and caches byte-identical PNGs", async t => {
-  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-render-"));
-  t.after(() => rm(tmp, {recursive: true, force: true}));
-  const baseDir = join(tmp, "base"), cacheDir = join(tmp, "cache");
-  await mkdir(join(baseDir, "graphics"), {recursive: true});
-  await writeFile(join(baseDir, "graphics", "body.png"), makePng(64, 64, [200, 60, 40, 255]));
-  await writeFile(join(baseDir, "graphics", "glow.png"), makePng(32, 32, [20, 80, 100, 255]));
+  const {baseDir, cacheDir} = await tempTextureRoot(t, "asset-lib-layer-render-", {
+    "graphics/body.png": makePng(64, 64, [200, 60, 40, 255]),
+    "graphics/glow.png": makePng(32, 32, [20, 80, 100, 255]),
+  });
 
   const selected = entityPicture({
     type: "solar-panel",
@@ -118,13 +118,10 @@ test("createLayerRenderer renders layers, skips unresolved color masks, downsamp
   assert.deepEqual(r2.stats, {hits: 1, misses: 0, rendered: 0});
 });
 
-test("disk cache rejects corrupt/truncated entries, invalidates on .zip override, file mutation, and file deletion", async t => {
-  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-cache-"));
-  t.after(() => rm(tmp, {recursive: true, force: true}));
-  const baseDir = join(tmp, "base"), cacheDir = join(tmp, "cache");
-  await mkdir(join(baseDir, "graphics"), {recursive: true});
-  const texPath = join(baseDir, "graphics", "box.png");
-  await writeFile(texPath, makePng(32, 32, [10, 200, 30, 255]));
+test("disk cache rejects corrupt/truncated entries and invalidates on .zip override", async t => {
+  const {tmp, baseDir, cacheDir} = await tempTextureRoot(t, "asset-lib-layer-cache-", {
+    "graphics/box.png": makePng(32, 32, [10, 200, 30, 255]),
+  });
   const layers = [{path: "picture", filename: "__base__/graphics/box.png", region: {left: 0, top: 0, width: 32, height: 32}, x: -16, y: -16, width: 32, height: 32}];
 
   const r1 = await createLayerRenderer({roots: {base: baseDir}, cacheDirectory: cacheDir});
@@ -168,27 +165,13 @@ test("disk cache rejects corrupt/truncated entries, invalidates on .zip override
   assert.equal(fromZipWarm.cached, true);
   assert.deepEqual(pixelAt(fromZip1.data, 32, 16, 16), [40, 50, 240, 255]);
   assert.deepEqual(pixelAt(fromZip2.data, 32, 16, 16), [90, 180, 70, 255]);
-
-  // Mutate loose file on disk -> immediate invalidation.
-  await writeFile(texPath, makePng(32, 32, [220, 20, 180, 255]));
-  const mutated = await r1.render(layers);
-  assert.equal("error" in mutated, false);
-  assert.equal(mutated.cached, false);
-  assert.deepEqual(pixelAt(mutated.data, 32, 16, 16), [220, 20, 180, 255]);
-
-  // Delete loose file -> fails cleanly with missing-texture.
-  await unlink(texPath);
-  const deleted = await r1.render(layers);
-  assert.equal("error" in deleted && deleted.error, "missing-texture:__base__/graphics/box.png");
 });
 
 test("rejects empty transparent renders, invalid regions, corrupt PNGs, and writes zero cache files on failure", async t => {
-  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-fail-"));
-  t.after(() => rm(tmp, {recursive: true, force: true}));
-  const baseDir = join(tmp, "base"), cacheDir = join(tmp, "cache");
-  await mkdir(join(baseDir, "graphics"), {recursive: true});
-  await writeFile(join(baseDir, "graphics", "blank.png"), makePng(32, 32, [0, 0, 0, 0]));
-  await writeFile(join(baseDir, "graphics", "corrupt.png"), Buffer.from("not-a-png"));
+  const {baseDir, cacheDir} = await tempTextureRoot(t, "asset-lib-layer-fail-", {
+    "graphics/blank.png": makePng(32, 32, [0, 0, 0, 0]),
+    "graphics/corrupt.png": Buffer.from("not-a-png"),
+  });
 
   const r = await createLayerRenderer({roots: {base: baseDir}, cacheDirectory: cacheDir});
   t.after(() => r.close());
@@ -221,9 +204,7 @@ test("rejects empty transparent renders, invalid regions, corrupt PNGs, and writ
 });
 
 test("deduplicates getSourceDigest per render across layers sharing a sheet", async t => {
-  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-dedup-"));
-  t.after(() => rm(tmp, {recursive: true, force: true}));
-  const cacheDir = join(tmp, "cache");
+  const {cacheDir} = await tempTextureRoot(t, "asset-lib-layer-dedup-");
   const digestCalls = new Map();
   const img = {width: 8, height: 8, async toRGBA() { return Buffer.alloc(8 * 8 * 4, 255); }};
   const r = await createLayerRenderer({
@@ -254,12 +235,10 @@ test("deduplicates getSourceDigest per render across layers sharing a sheet", as
 });
 
 test("warm repeated renders hit cache on directory and .zip roots and invalidate on loose-file mutation or deletion", async t => {
-  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-warm-"));
-  t.after(() => rm(tmp, {recursive: true, force: true}));
-  const baseDir = join(tmp, "base"), cacheDir = join(tmp, "cache");
-  await mkdir(join(baseDir, "graphics"), {recursive: true});
+  const {tmp, baseDir, cacheDir} = await tempTextureRoot(t, "asset-lib-layer-warm-", {
+    "graphics/tile.png": makePng(16, 16, [15, 160, 220, 255]),
+  });
   const texPath = join(baseDir, "graphics", "tile.png");
-  await writeFile(texPath, makePng(16, 16, [15, 160, 220, 255]));
 
   const layer = {path: "p", filename: "__base__/graphics/tile.png", region: {left: 0, top: 0, width: 16, height: 16}, x: -8, y: -8, width: 16, height: 16};
   const rDir = await createLayerRenderer({roots: {base: baseDir}, cacheDirectory: cacheDir});
@@ -356,10 +335,7 @@ test("validates maxDecodedBytes and evicts decoded textures using LRU order", as
 });
 
 test("roots and openSources produce byte-identical output on iCCP, 16-bit, and palette+tRNS PNGs", async t => {
-  const tmp = await mkdtemp(join(tmpdir(), "asset-lib-layer-parity-"));
-  t.after(() => rm(tmp, {recursive: true, force: true}));
-  const baseDir = join(tmp, "base");
-  await mkdir(join(baseDir, "graphics"), {recursive: true});
+  const {baseDir} = await tempTextureRoot(t, "asset-lib-layer-parity-");
 
   const deepPixels = new Uint16Array(4 * 4 * 4);
   for (let i = 0; i < 16; i++) {

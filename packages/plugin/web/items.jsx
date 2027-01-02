@@ -16,26 +16,41 @@ const id = ({type, name}) => type + "/" + name;
 // Load the pages somebody asks to see. Every page after the first belongs to the
 // same pack as the first one, or the controller answers that the pack changed.
 function useItems(client, {search, category, shown, turn}) {
+  const queryKey = JSON.stringify([search, category]);
   const key = JSON.stringify([search, category, turn]);
   const [state, setState] = useState({});
-  const current = state.key === key ? state : {key, items: []};
+  const current = state.key === key ? state : {key, queryKey, items: []};
   const {items, total, error} = current;
   const loading = !error && (total === undefined || items.length < Math.min(total, shown));
   useEffect(() => {
     if (!loading) return undefined;
     let live = true;
-    const offset = items.length;
-    client.listItems({search, category, offset, limit: pageSize, snapshot: offset ? current.snapshot : undefined}).then(reply => {
-      if (!live) return;
-      if (!reply.items.length && offset < reply.total) throw new Error("The list of items ended early.");
-      setState({key, ...reply, items: [...items, ...reply.items]});
-    }).catch(failure => live && setState({key, items: [], error: failure}));
+    const initialOffset = items.length;
+    (async () => {
+      try {
+        let next = items;
+        let reply;
+        let snapshot = initialOffset ? current.snapshot : undefined;
+        do {
+          reply = await client.listItems({search, category, offset: next.length, limit: pageSize, snapshot});
+          if (!live) return;
+          if (!reply.items.length && next.length < reply.total) throw new Error("The list of items ended early.");
+          snapshot = reply.snapshot;
+          next = [...next, ...reply.items];
+        } while (next.length < Math.min(reply.total, shown));
+        setState(prev => ({key, queryKey, replyId: initialOffset === 0 ? (prev.replyId ?? 0) + 1 : (prev.replyId ?? 0), ...reply, offset: initialOffset, items: next}));
+      } catch (failure) {
+        if (live) setState(prev => ({key, queryKey, replyId: prev.replyId ?? 0, items: [], error: failure}));
+      }
+    })();
     return () => { live = false; };
-  }, [client, key, loading, items.length]);
-  // While the next answer is on its way, the last problem still counts, and the filter keeps its choices.
+  }, [client, key, queryKey, loading, items.length, shown]);
+  // While the next answer is on its way, the last problem still counts, the filter keeps its choices,
+  // and a background reload of the same query keeps tiles mounted so an open modal retains focus return.
+  const keepGrid = loading && state.queryKey === queryKey && !state.error && state.items?.length > 0;
   const preparing = loading && state.error?.state !== "changed" ? state.error : undefined;
-  return {...current, loading, error: error ?? preparing, categories: state.categories ?? [],
-    lastPack: state.pack, lastSnapshot: state.snapshot};
+  return {...current, items: keepGrid ? state.items : items, loading, error: error ?? preparing, categories: state.categories ?? [],
+    lastPack: state.pack, lastSnapshot: state.snapshot, replyId: state.replyId ?? 0};
 }
 
 function Picture({picture}) {
@@ -44,10 +59,18 @@ function Picture({picture}) {
   return <span className="al-meta">{picture.state === "missing" ? "No picture" : "Couldn't load"}</span>;
 }
 
-function Tile({item, snapshot, pictures, onOpen, onError}) {
+function Tile({item, snapshot, replyId, pictures, onOpen, onError}) {
   const tile = useRef(null);
   const [near, setNear] = useState(false);
   const [picture, setPicture] = useState(item.available ? undefined : {state: "missing"});
+  const [seenReply, setSeenReply] = useState(replyId);
+  // Once a fresh list reply arrives, re-evaluate failed/missing tiles without unmounting the button
+  // or retrying the old snapshot while a reload is still in flight.
+  if (seenReply !== replyId) {
+    setSeenReply(replyId);
+    if (!item.available) setPicture({state: "missing"});
+    else if (!picture?.png) setPicture(undefined);
+  }
   useEffect(() => {
     const observer = new IntersectionObserver(entries => setNear(entries.at(-1).isIntersecting), {rootMargin: "200px"});
     observer.observe(tile.current);
@@ -135,7 +158,6 @@ export function Items({client, turn, colors, onFirst}) {
     setOpen(true);
   }, []);
   const reload = useCallback(() => {
-    setShown(pageSize);
     setReloads(value => value + 1);
   }, []);
   const failed = useCallback(problem => {
@@ -204,7 +226,7 @@ export function Items({client, turn, colors, onFirst}) {
     {total === undefined && !problem && <Spin/>}
     {total === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={search ? "No " + (label ? label.toLowerCase() : "items") + " match “" + search + "”." : "This pack has no items."}/>}
-    <ul className="al-grid">{items.map(item => <Tile key={id(item)} item={item} snapshot={snapshot} pictures={pictures}
+    <ul className="al-grid">{items.map(item => <Tile key={(detailPack?.revision ?? "") + "/" + id(item)} item={item} snapshot={detailSnapshot} replyId={list.replyId} pictures={pictures}
       onOpen={show} onError={failed}/>)}</ul>
     {total > shown && <Button block loading={loading} onClick={() => setShown(value => value + pageSize)}>Show more</Button>}
     <Modal className="al-page al-item" style={colors} open={open} title={selected?.name} footer={null}

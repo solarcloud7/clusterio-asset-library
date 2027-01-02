@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import {hash} from "node:crypto";
 import test from "node:test";
 import {runInNewContext} from "node:vm";
 import {plantPicture, renderPlant, treePicture, naturalPicture} from "@solarcloud7/clusterio-asset-library/natural";
 import {machinePicture} from "@solarcloud7/clusterio-asset-library/machines";
-import {age, plant, plantCell, plantPixels} from "../../../test/fixtures/plant.mjs";
+import {age, plant, plantCell, plantGrid, plantPixels} from "../../../test/fixtures/plant.mjs";
 
 test("growth uses the same spatial cell throughout a plant's life, including split leaf sheets", () => {
   for (const [frames, duration] of [[3, 36000], [1, 18000]]) {
@@ -703,4 +704,19 @@ test("growth and trunk warps move the stem and leaves together, harvest moves on
   const [stem, leaf] = await draw("harvest_warp");
   assert.equal(stem, neutral[0]);
   assert.ok(leaf > 40);
+});
+
+test("plant grid observations match the browser golden SHA-256 digest", async () => {
+  const {prototype, width, height, data} = plantGrid("__paint__/grid.png");
+  const observations = [100, 76, 50, 37, 1, 0].map(t => ({...age(t, 2), treeColorIndex: 2, treeGrayStageIndex: 7}));
+  observations.push({...age(37, 2), treeColorIndex: 3, treeGrayStageIndex: 15});
+  const sources = {getTexture: () => ({width, height, toRGBA: () => data})};
+  const flat = [];
+  for (const state of observations) {
+    const actual = await renderPlant(plantPicture(prototype, state), sources);
+    assert.ok(actual.complete);
+    assert.deepEqual(actual.gaps, []);
+    for (const l of actual.layers) flat.push(l.width, l.height, ...l.rgba);
+  }
+  assert.equal(hash("sha256", Buffer.from(flat)), "180ee62b32b085e1279fdc37e706bc82fdc6c5889f72eb41b97332d3e9791956");
 });

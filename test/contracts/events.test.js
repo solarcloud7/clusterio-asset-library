@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
-import {once} from "node:events";
+import {EventEmitter, once} from "node:events";
 import {rm} from "node:fs/promises";
-import {get} from "node:http";
+import {createServer, get, request as httpRequest} from "node:http";
 import test from "node:test";
 import {AssetLibrary, serviceParts} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../../packages/service/src/index.js";
@@ -57,6 +57,11 @@ for (const [title, open, connect, pollMs] of [
       await t.waitFor(() => assert.deepEqual(seen, [requirementsKey]), {timeout: 5000});
       assert.deepEqual(errors, []);
     }
+    if (open === listen && !connect) {
+      const {generation} = await service.pointer("default");
+      await service.retry("default", generation);
+      assert.deepEqual(programs.map(({seen}) => seen), [[requirementsKey], [requirementsKey]]);
+    }
   });
 }
 
@@ -85,23 +90,65 @@ test("a refused token is announced once, as without events", async t => {
 });
 
 test("a client without a free connection asks instead, and hears again when there is one", async t => {
-  const {service, http, client} = await setup(t), others = [];
+  const {service, http} = await setup(t), others = [];
   for (let i = 0; i < 16; i++) {
     const request = get(http.url + "/v1/events", {agent: false, headers: {authorization: "Bearer reader"}});
     others.push(request);
     assert.equal((await once(request, "response"))[0].statusCode, 200);
   }
-  const program = client("reader", {pollMs: 10}), {seen, errors} = await followed(t, program);
+  const target = new URL(http.url);
+  const proxyEvents = new EventEmitter();
+  let watchReconnect = false, firstEventForwarded = false, resyncCaptured = false;
+  const proxy = createServer((req, res) => {
+    const isResync = firstEventForwarded && !resyncCaptured && req.url.startsWith("/v1/selections/");
+    if (isResync) resyncCaptured = true;
+    const upstream = httpRequest({hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers}, upRes => {
+      const isReconnectStream = watchReconnect && req.url === "/v1/events" && upRes.statusCode === 200;
+      res.writeHead(upRes.statusCode, upRes.headers);
+      if (isReconnectStream) {
+        let seen = "";
+        upRes.on("data", chunk => {
+          if (!firstEventForwarded) {
+            seen += chunk.toString("utf8");
+            if (seen.includes("data:")) {
+              firstEventForwarded = true;
+              proxyEvents.emit("sse-data");
+            }
+          }
+          res.write(chunk);
+        });
+        upRes.on("end", () => res.end());
+        return;
+      }
+      if (isResync) res.once("finish", () => proxyEvents.emit("resync-done"));
+      upRes.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  }).listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  t.after(() => new Promise(resolve => {
+    proxy.close(resolve);
+    proxy.closeAllConnections();
+  }));
+  const proxyUrl = "http://127.0.0.1:" + proxy.address().port;
+  const errors = [];
+  const session = AssetLibrary.connectService({url: proxyUrl, token: "reader", pollMs: 10, onError: error => errors.push(error)});
+  t.after(() => session.close());
+  const program = {session, errors}, {seen} = await followed(t, program);
   await service.declare("atlas", {required: [item]});
   await t.waitFor(() => assert.equal(seen.length, 1), {timeout: 5000});
   assert.deepEqual(errors, []);
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+  const resyncDone = once(proxyEvents, "resync-done", {signal});
+  watchReconnect = true;
   for (const other of others) other.destroy();
-  // Asking stops once it can listen.
-  await t.waitFor(async () => {
-    const {requests} = program.session.stats();
-    await new Promise(done => { setTimeout(done, 100); });
-    assert.equal(program.session.stats().requests, requests);
-  }, {timeout: 10_000});
+  // Wait for a status read that arrived after this client's reconnect stream forwarded its first data: message.
+  await resyncDone;
+  const reqsAfterReconnect = program.session.stats().requests;
+  await service.declare("atlas", {required: [item, {...item, name: "copper"}]});
+  await t.waitFor(() => assert.equal(seen.length, 2), {timeout: 5000});
+  assert.equal(program.session.stats().requests, reqsAfterReconnect + 1);
 });
 
 test("a service stops quickly with listeners, and they hear what changed when it is back", async t => {
