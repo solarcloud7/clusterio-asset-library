@@ -4,10 +4,10 @@ import {channel} from "node:diagnostics_channel";
 import {rm, writeFile} from "node:fs/promises";
 import {join} from "node:path";
 import test from "node:test";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
-import {listen, openService} from "../../packages/service/src/index.js";
-import {archive, base, emitDump, image, installation, sha} from "../fixtures/installation.mjs";
+import {openService} from "../../packages/service/src/index.js";
+import {archive, base, emitDump, image, sha} from "../fixtures/installation.mjs";
 import {scenario, settings, signal} from "../fixtures/lifecycle.mjs";
+import {openInstallStack} from "../fixtures/service-stack.mjs";
 
 const path = "__paint__/graphics/sheet.png";
 const region = {left: 0, top: 0, width: 4, height: 2};
@@ -16,27 +16,26 @@ const original = {kind: "region", path, sha256: sha(pixels), region};
 const half = {...original, region: {...region, width: 2}};
 
 async function setup(t) {
-  const f = await installation(t), directory = join(f.dir, "store");
-  const open = async () => {
-    const service = await openService({directory, pixelCacheBytes: 0, run: (_, args, {cwd}) => emitDump(cwd)});
-    const http = await listen(service, {readToken: "read"});
-    const client = AssetLibrary.connectService({url: http.url, token: "read"});
-    const close = async () => { await client.close(); await http.close(); await service.close(); };
-    return {service, client, close, work: () => service.stats().processing};
-  };
-  let active = await open();
-  t.after(() => active.close());
-  await active.service.importInstallation({directory: f.client, executable: f.executable, game: f.game});
+  const f = await openInstallStack(t, {
+    serviceOptions: {pixelCacheBytes: 0},
+    run: (_, args, {cwd}) => emitDump(cwd),
+  });
+  const directory = join(f.dir, "store");
   async function select(version, sheet = pixels) {
     const mod = {name: "paint", version};
     const bytes = await archive(11, {"graphics/sheet.png": sheet}, mod, "paint_" + version);
     const pin = {...mod, sha1: hash("sha1", bytes)};
-    await active.service.importMod(pin, [bytes]);
-    await active.service.select("default", {game: f.game, mods: [base, pin]});
-    return active.client.principal().snapshot();
+    await f.service.importMod(pin, [bytes]);
+    await f.service.select("default", {game: f.game, mods: [base, pin]});
+    return f.client.principal().snapshot();
   }
-  return {directory, select, current: () => active.client.principal().snapshot(), work: () => active.work(),
-    async restart() { await active.close(); active = await open(); }};
+  return {
+    directory,
+    select,
+    current: () => f.client.principal().snapshot(),
+    work: () => f.service.stats().processing,
+    restart: () => f.restart(),
+  };
 }
 
 test("a native sheet passes through, two regions share one decode across requests, revisions and restarts", async t => {

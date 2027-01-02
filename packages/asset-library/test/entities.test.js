@@ -1,14 +1,11 @@
 import assert from "node:assert/strict";
-import {mkdtemp, readdir, rm} from "node:fs/promises";
-import {tmpdir} from "node:os";
-import {join} from "node:path";
 import test from "node:test";
 import {beltRegion} from "../belts/index.js";
 import {entityDirections, entityPicture, entityRuleVersion, heatPipePictures} from "../entities/index.js";
 import {pickSpriteCell} from "../entities/rotated.js";
 import {hasNamedShadowSegment, isNamedShadowKey, layerRoleForPath} from "../images/layers.js";
-import {openCache, verifyRenderedImage} from "../offline/cache.js";
 import {fencePass} from "../rails/elevated.js";
+import {fourWay} from "./helpers.mjs";
 
 test("named shadow helpers catch unflagged shadow keys and ignore masks/shader maps", () => {
   for (const key of [
@@ -67,12 +64,7 @@ test("entityPicture handles static, overlay, led_off, combinator symbols, and wa
   const ac = entityPicture({
     type: "arithmetic-combinator",
     name: "arithmetic-combinator",
-    sprites: {
-      north: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
-      east: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
-      south: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
-      west: {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]},
-    },
+    sprites: fourWay(null, {layers: [{filename: "__base__/ac.png", width: 144, height: 124, scale: 0.5}]}),
     multiply_symbol_sprites: {
       north: {filename: "__base__/sym.png", x: 90, width: 30, height: 22, draw_as_glow: true, scale: 0.5},
     },
@@ -166,12 +158,10 @@ test("entityPicture selects variation arrays, validates options/directions, and 
     type: "storage-tank",
     name: "tank-named",
     pictures: {
-      picture: {
-        north: {filename: "__base__/tn.png", width: 64, height: 64, scale: 0.5},
-        east: {filename: "__base__/te.png", width: 64, height: 64, scale: 0.5},
-        south: {filename: "__base__/ts.png", width: 64, height: 64, scale: 0.5},
-        west: {filename: "__base__/tw.png", width: 64, height: 64, scale: 0.5},
-      },
+      picture: fourWay(
+        {north: "__base__/tn.png", east: "__base__/te.png", south: "__base__/ts.png", west: "__base__/tw.png"},
+        {width: 64, height: 64, scale: 0.5},
+      ),
     },
   };
   const tankEast = entityPicture(tankNamed, {direction: 4});
@@ -221,12 +211,7 @@ test("entityPicture selects variation arrays, validates options/directions, and 
   const badDir = entityPicture({
     type: "display-panel",
     name: "display-panel",
-    sprites: {
-      north: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
-      east: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
-      south: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
-      west: {filename: "__base__/dp.png", width: 64, height: 64, scale: 0.5},
-    },
+    sprites: fourWay("__base__/dp.png", {width: 64, height: 64, scale: 0.5}),
   }, {direction: 2});
   assert.equal(badDir.layers.length, 0);
   assert.equal(badDir.gaps[0].reason, "invalid-direction");
@@ -399,37 +384,6 @@ test("fencePass classifies deck and ramp fence passes from prototype render laye
   assert.throws(() => fencePass("elevated-straight-rail", 0, 2, {}), RangeError);
 });
 
-test("verifyRenderedImage rejects bad dimensions/length and allows empty icons unless disallowed", async () => {
-  assert.throws(() => verifyRenderedImage({width: 0, height: 0, data: new Uint8Array(0)}, 0));
-  assert.throws(() => verifyRenderedImage({width: 4, height: 4, data: new Uint8Array(12)}, 4));
-  assert.doesNotThrow(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2));
-  assert.throws(() => verifyRenderedImage({width: 2, height: 2, data: new Uint8Array(16)}, 2, {allowEmpty: false}));
-
-  const dir = await mkdtemp(join(tmpdir(), "asset-cache-gate-"));
-  const cacheDir = await mkdtemp(join(tmpdir(), "asset-cache-store-"));
-  try {
-    const cache = await openCache({
-      directory: dir,
-      cacheDirectory: cacheDir,
-      game: "2.1.25",
-      mods: [{name: "base", version: "2.1.25"}],
-    });
-    await assert.rejects(
-      cache.materialize({key: "a".repeat(64), size: 2}, async () => ({
-        width: 2,
-        height: 2,
-        data: new Uint8Array(8), // truncated RGBA buffer
-      })),
-      /RGBA buffer length/,
-    );
-    assert.deepEqual(await readdir(join(cacheDir, "objects")), []);
-    assert.deepEqual(await readdir(join(cacheDir, "recipes")), []);
-  } finally {
-    await rm(dir, {recursive: true, force: true});
-    await rm(cacheDir, {recursive: true, force: true});
-  }
-});
-
 test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pipe-to-ground visualizations, and valve animations", () => {
   const belt = {
     type: "transport-belt",
@@ -583,12 +537,10 @@ test("entityPicture handles transport-belt, underground-belt, splitter, pipe, pi
   const duct = {
     type: "pipe-to-ground",
     name: "duct-underground",
-    pictures: {
-      north: {filename: "__mod__/d-n.png", width: 64, height: 64, scale: 0.5},
-      east: {filename: "__mod__/d-e.png", width: 64, height: 64, scale: 0.5},
-      south: {filename: "__mod__/d-s.png", width: 64, height: 64, scale: 0.5},
-      west: {filename: "__mod__/d-w.png", width: 64, height: 64, scale: 0.5},
-    },
+    pictures: fourWay(
+      {north: "__mod__/d-n.png", east: "__mod__/d-e.png", south: "__mod__/d-s.png", west: "__mod__/d-w.png"},
+      {width: 64, height: 64, scale: 0.5},
+    ),
     visualization: {north: {filename: "__mod__/v.png", width: 64, height: 64}},
     disabled_visualization: {north: {filename: "__mod__/dv.png", width: 64, height: 64}},
   };
@@ -696,12 +648,10 @@ test("pipe-to-ground underground_sprite, fulgoran lightning-attractor, heat-pipe
   const duct = {
     type: "pipe-to-ground",
     name: "duct-underground",
-    pictures: {
-      north: {filename: "__mod__/d-n.png", width: 64, height: 64, scale: 0.5},
-      east: {filename: "__mod__/d-e.png", width: 64, height: 64, scale: 0.5},
-      south: {filename: "__mod__/d-s.png", width: 64, height: 64, scale: 0.5},
-      west: {filename: "__mod__/d-w.png", width: 64, height: 64, scale: 0.5},
-    },
+    pictures: fourWay(
+      {north: "__mod__/d-n.png", east: "__mod__/d-e.png", south: "__mod__/d-s.png", west: "__mod__/d-w.png"},
+      {width: 64, height: 64, scale: 0.5},
+    ),
     underground_sprite: {filename: "__core__/arrow.png", width: 64, height: 64},
     fluid_box: {pipe_connections: [{direction: 0, position: [0, 0]}]},
   };

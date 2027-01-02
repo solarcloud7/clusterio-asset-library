@@ -6,25 +6,18 @@ import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library"
 import {listen, openService} from "../../packages/service/src/index.js";
 import {image, sha} from "../fixtures/installation.mjs";
 import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs";
+import {openStack} from "../fixtures/service-stack.mjs";
 
 async function setup(t, options) {
-  const f = await scenario(t);
-  const service = await openService({...f.options, ...options});
-  await service.importInstallation(f.registration);
-  const http = await listen(service, {adminToken: "admin", readToken: "reader", controllerToken: "controller",
-    applications: {atlas: "renderer"}});
-  const sessions = [];
-  function client(token, options) {
-    const session = AssetLibrary.connectService({url: http.url, token, ...options});
-    sessions.push(session);
-    return session;
-  }
-  t.after(async () => {
-    for (const session of sessions) await session.close();
-    await http.close();
-    await service.close();
+  const f = await openStack(t, {
+    serviceOptions: options,
+    importMod: false,
+    selectName: null,
+    tokens: {adminToken: "admin", readToken: "reader", controllerToken: "controller", applications: {atlas: "renderer"}},
+    clientToken: null,
   });
-  return {...f, service, http, client, admin: client("admin"), reader: client("reader")};
+  const client = (token, clientOptions) => f.openClient(token, clientOptions);
+  return {...f, client, admin: client("admin"), reader: client("reader")};
 }
 
 test("standalone and controller submissions share all work, clients pin A and verify the selection before publishing", async t => {

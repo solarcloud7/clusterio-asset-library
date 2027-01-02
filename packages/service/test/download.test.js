@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import {execFileSync} from "node:child_process";
 import {once} from "node:events";
-import {chmodSync} from "node:fs";
 import fsPromises, {cp, mkdir, readFile, readdir, rename, rm, utimes, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {join} from "node:path";
@@ -12,6 +11,7 @@ import {listen, openService} from "../src/index.js";
 import {sources} from "../src/acquisition/sources.js";
 import {openStore, readRecord, writeRecord} from "../src/storage/store.js";
 import {base, emitDump, game, installation, sha} from "../../../test/fixtures/installation.mjs";
+import {lockFolder} from "../../../test/fixtures/service-stack.mjs";
 import {failing, replace} from "./faulty.mjs";
 
 const windows = process.platform === "win32";
@@ -384,18 +384,10 @@ test("closing the service stops a download and keeps the part that arrived", {sk
   assert.deepEqual(await readdir(f.clientRoot), [".download-" + game + "-expansion"]);
 });
 
-// Forbid adding anything to an empty folder, the way each system does it. It can still be deleted.
-function lock(folder) {
-  const icacls = (...args) => execFileSync(join(process.env.SystemRoot, "System32", "icacls.exe"), [folder, ...args], {stdio: "ignore"});
-  if (windows) icacls("/deny", "*S-1-1-0:(WD,AD)");
-  else chmodSync(folder, 0o555);
-  return () => windows ? icacls("/remove:d", "*S-1-1-0") : chmodSync(folder, 0o755);
-}
-
 test("a client folder that can't be written is refused before anything is downloaded", {skip: !supported || process.getuid?.() === 0}, async t => {
   const f = await site(t);
   await f.api.close();
-  const unlock = lock(f.clientRoot), api = await openService(f.options);
+  const unlock = lockFolder(f.clientRoot), api = await openService(f.options);
   t.after(() => api.close());
   const {problem, blocked} = api.dashboard().downloads;
   assert.deepEqual([problem, blocked], ["read_only", "The library can't write to its client folder."]);

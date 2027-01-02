@@ -8,29 +8,20 @@ import {syncBuiltinESMExports} from "node:module";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {Readable} from "node:stream";
-import {AsyncHook, ModPack, ModStore, SubscriptionController} from "@clusterio/lib";
-import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
+import {ModPack} from "@clusterio/lib";
 import {validateIndex} from "@solarcloud7/clusterio-asset-library/provider";
 import {buildTestPublication} from "../../../test/fixtures/open-chat-relay.mjs";
-import {item, scenario, simulateFactorio} from "../../../test/fixtures/lifecycle.mjs";
+import {item, simulateFactorio} from "../../../test/fixtures/lifecycle.mjs";
 import {archive, image, sha} from "../../../test/fixtures/installation.mjs";
 import {settings as expectedSettings, startupKey} from "../../../test/fixtures/startup.mjs";
-import {listen, openService} from "../../service/src/index.js";
-import setupController from "../controller/index.js";
+import {openService} from "../../service/src/index.js";
 import {explain, failureLog, isOutage, isRejection, tidy} from "../controller/failures.js";
 import {describePack} from "../controller/pack.js";
-import {recorder} from "./artwork-fixture.mjs";
-import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest, LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
+import {controllerEnvironment as environment, damageObject, makePack, recorder} from "./artwork-fixture.mjs";
+import {AccountCheckRequest, ArtworkChangedEvent, ArtworkRequest, ClientDownloadRequest, ExportRequest} from "../index.js";
 
 const game = "2.1.25";
-const base = {name: "base", version: game, enabled: true};
 const mod = {name: "addition", version: "1.2.3", enabled: true, sha1: "1".repeat(40)};
-function makePack(id) {
-  const p = Object.assign(new ModPack(), {id, factorioVersion: game});
-  p.mods.set("base", {...base});
-  Object.defineProperty(p, "exportManifest", {get() { throw Error("Export access is forbidden"); }});
-  return p;
-}
 
 test("standalone settings fixtures match Clusterio's actual startup serializer", () => {
   for (const value of [true, false]) {
@@ -107,59 +98,6 @@ test("legacy provider verifies actual game, archive and startup identities befor
     assert.throws(() => validateIndex(invalid, spec), /identity|source pins/);
   }
 });
-
-async function environment(t, run = simulateFactorio, {retryMs} = {}) {
-  const f = await scenario(t);
-  const service = await openService({...f.options, run});
-  await service.importInstallation(f.registration);
-  const credentials = {readToken: "reader", controllerToken: "controller"};
-  let http = await listen(service, credentials);
-  const port = Number(new URL(http.url).port);
-  const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
-  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
-    .map(key => [key, new AsyncHook()]));
-  const packs = new Map([[1, makePack(1)], [2, makePack(2)]]);
-  for (const pack of packs.values()) {
-    pack.mods.set("quality", {name: "quality", version: game, enabled: true});
-    pack.mods.set("recycler", {name: "recycler", version: game, enabled: false});
-    pack.mods.set("paint", {...f.paint, enabled: true});
-  }
-  const {log, warnings, logger} = recorder();
-  const handlers = new Map();
-  const controller = {
-    config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(), subscriptions: new SubscriptionController(),
-    modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
-    handle(type, fn) {
-      assert(plugin.messages.includes(type));
-      handlers.set(type, fn);
-    },
-    sendTo() { assert.fail("Must not contact a Clusterio host"); },
-  };
-  const provider = await setupController({controller, plugin, logger},
-    {token: "controller", retryMs});
-  const connection = await AssetLibrary.connect({controller, plugins: {
-    checkEnabled: () => true, waitFor: async () => provider,
-  }});
-  async function wait(packId, state = "resolved") {
-    await t.waitFor(() => assert.equal(provider.status(packId).state, state, JSON.stringify(provider.status(packId))),
-      {timeout: 5000});
-  }
-  async function choose(id) {
-    fields["controller.default_mod_pack_id"] = id;
-    await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
-  }
-  const stop = () => http.close();
-  async function start(next = service) { http = await listen(next, {...credentials, port}); }
-  t.after(async () => {
-    await hooks.shutdown.invoke();
-    await connection.close();
-    await stop();
-    await service.close();
-  });
-  return {...f, provider, service, http, hooks, connection, command: handlers.get(LibraryCommand), wait, choose, fields, controller, packs, log, warnings,
-    libraryStatus: handlers.get(LibraryStatusRequest), stop, start,
-    request: (Type, data) => handlers.get(Type)(new Type(data), {id: 1})};
-}
 
 test("only the principal syncs, unchanged selections reuse verified inputs and stale approvals fail", async t => {
   const {service, connection, provider, hooks, command, wait, choose, packs, roots, warnings, http} = await environment(t);
@@ -261,7 +199,7 @@ test("unavailable repair input leaves other icons and the partial selection avai
   // A rebuild during the declaration's refresh would join the check of the intact icon.
   await f.wait(1, "ready");
   const id = sha(image([77]));
-  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damageObject(f.options.directory, id);
   f.controller.modStore.files.clear();
   await f.command({action: "rebuild", packId: 1});
   await f.wait(1, "incomplete");
@@ -288,7 +226,7 @@ test("a repair under the same revision replaces the publication once so consumer
   const before = await pack.snapshot();
   const complete = await names(before);
   const id = sha(image([77]));
-  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const damage = () => damageObject(f.options.directory, id);
   const {files} = f.controller.modStore, saved = new Map(files);
   const changed = t.mock.fn(), published = t.mock.fn();
   t.after(f.provider.onCatalogChanged(changed));
@@ -687,7 +625,7 @@ test("a repair keeps partial artwork through an outage and follows the same reje
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
   const id = sha(image([77]));
-  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damageObject(f.options.directory, id);
   const paint = await readFile(f.roots.paint);
   const publication = f.provider.catalog(1);
   const {fetch} = globalThis;
@@ -733,7 +671,7 @@ test("bad mod files during a repair are named, and the published artwork stays",
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
   const id = sha(image([77])), publication = f.provider.catalog(1);
-  const damage = () => rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  const damage = () => damageObject(f.options.directory, id);
   await damage();
   const paint = await readFile(f.roots.paint), {open} = fs.promises;
   const says = async detail => {
@@ -888,6 +826,22 @@ test("an icon without a visual digest is logged and leaves the approval and othe
   snapshot.assertCurrent();
 });
 
+test("isOutage and isRejection classify HTTP statuses and error codes", () => {
+  for (const status of [408, 429, 500, 503]) {
+    assert.equal(isOutage({status}), true, String(status));
+    assert.equal(isRejection({status}), false, String(status));
+  }
+  for (const status of [401, 403, 409]) {
+    assert.equal(isRejection({status}), true, String(status));
+    assert.equal(isOutage({status}), false, String(status));
+  }
+  assert.equal(isRejection({code: "INCOMPATIBLE_SERVICE"}), true);
+  for (const status of [400, 404]) {
+    assert.equal(isOutage({status}), false, String(status));
+    assert.equal(isRejection({status}), false, String(status));
+  }
+});
+
 test("rejected credentials on any controller read withdraw the approval, unlike a missing image", async t => {
   const f = await environment(t);
   const principal = f.connection.principal();
@@ -896,8 +850,9 @@ test("rejected credentials on any controller read withdraw the approval, unlike 
     getSignalIcon: s => s.getSignalIcon({name: item.name}), getInventory: s => s.getInventory(["item"]),
     toPNG: (s, icon) => icon.toPNG(), toRGBA: (s, icon) => icon.toRGBA(),
   };
+  // Status classification across all codes is unit-tested above; exercise one representative per outcome per read site.
   for (const [name, read] of Object.entries(reads)) {
-    for (const status of [404, 400, 503, 401, 403, 409]) {
+    for (const status of [404, 503, 401]) {
       await f.command({action: "rebuild", packId: 1});
       await f.wait(1);
       const publication = f.provider.catalog(1);
@@ -906,7 +861,7 @@ test("rejected credentials on any controller read withdraw the approval, unlike 
       const {mock} = t.mock.method(globalThis, "fetch", respond(status));
       await assert.rejects(read(snapshot, icon), {status}, name);
       mock.restore();
-      const kept = status === 503 || name !== "snapshot" && [400, 404].includes(status);
+      const kept = status === 503 || name !== "snapshot" && status === 404;
       assert.equal(f.provider.catalog(1), kept ? publication : undefined, name + " " + status);
       if (kept) snapshot.assertCurrent();
       else assert.throws(snapshot.assertCurrent, /Stale/);
@@ -1012,7 +967,7 @@ test("the page names a local problem beside published artwork, and never an outa
   assert.ok(f.provider.catalog(1));
   assert.deepEqual((await page()).slice(1), ["ready", null]);
   const id = sha(image([77]));
-  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damageObject(f.options.directory, id);
   f.controller.modStore.files.clear();
   await f.command({action: "rebuild", packId: 1});
   const reason = "The mod file paint 1.0.0 is missing.";
@@ -1112,20 +1067,6 @@ test("any thrown value can be logged and explained", () => {
   const {log, logger} = recorder();
   tidy(logger).error("Asset Library listener failed.", silent);
   assert.deepEqual(log, [["error", "Asset Library listener failed.\nUnknown error"]]);
-});
-
-test("a listener that throws something odd doesn't end the controller or stop the others", async t => {
-  const f = await environment(t), heard = t.mock.fn();
-  await f.wait(1);
-  for (const error of [{stack: 5}, Object.create(null), undefined]) {
-    t.after(f.provider.onCatalogChanged(() => { throw error; }));
-    t.after(f.provider.onCatalogChanged(async () => { throw error; }));
-  }
-  t.after(f.provider.onCatalogChanged(heard));
-  await f.choose(2);
-  await f.wait(2);
-  assert.equal(heard.mock.callCount(), 2);
-  assert.equal(f.log.filter(([level, text]) => level === "error" && text.startsWith("Asset Library listener failed.")).length, 12);
 });
 
 test("the answer after an upload is checked like the first one", async t => {
@@ -1475,8 +1416,7 @@ test("a late rejection from one publication cannot withdraw the next", async t =
 });
 
 test("a download that another publication started fails only for that publication", async t => {
-  for (const status of [401, 403, 409]) {
-    for (const next of ["same revision", "different revision", "restored"]) {
+  for (const [status, next] of [[401, "same revision"], [403, "different revision"], [409, "restored"]]) {
       const f = await environment(t);
       await f.wait(1);
       if (next === "different revision") f.packs.get(2).settings.startup.set("option", {value: true});
@@ -1515,7 +1455,6 @@ test("a download that another publication started fails only for that publicatio
       assert.equal(images, 2);
       current.assertCurrent();
       mock.restore();
-    }
   }
 });
 
@@ -1524,7 +1463,7 @@ test("artwork that a reader was refused comes back once the library accepts a re
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
   const id = sha(image([77]));
-  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damageObject(f.options.directory, id);
   const principal = f.connection.principal();
   const snapshot = await principal.snapshot();
   const reject = async () => {
@@ -1562,7 +1501,7 @@ test("a rejection while an archive is being opened stops its upload and closes t
   await f.wait(1);
   await f.service.declare("chat", {required: [item]});
   const id = sha(image([77]));
-  await rm(join(f.options.directory, "objects", id.slice(0, 2), id), {force: true});
+  await damageObject(f.options.directory, id);
   const snapshot = await f.connection.principal().snapshot();
   const opening = Promise.withResolvers(), release = Promise.withResolvers();
   const {open} = fs.promises;

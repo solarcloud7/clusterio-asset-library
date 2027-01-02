@@ -3,13 +3,14 @@ import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
 import {tmpdir} from "node:os";
 import {join} from "node:path";
-import {AsyncHook, ModPack, ModStore} from "@clusterio/lib";
+import {AsyncHook, ModPack, ModStore, SubscriptionController} from "@clusterio/lib";
+import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {PNG} from "pngjs";
 import {emitDump} from "../../../test/fixtures/installation.mjs";
-import {scenario} from "../../../test/fixtures/lifecycle.mjs";
+import {scenario, simulateFactorio} from "../../../test/fixtures/lifecycle.mjs";
 import {listen, openService} from "../../service/src/index.js";
 import setupController from "../controller/index.js";
-import {plugin} from "../index.js";
+import {LibraryCommand, LibraryStatusRequest, plugin} from "../index.js";
 import {cluster} from "./cluster.mjs";
 
 // Clusterio's levels. `log` holds every line as its level and text, and `warnings` only the texts of those.
@@ -155,5 +156,77 @@ export async function packFixture(t, {items, absent = [], hold = () => {}, ...op
         if (provider.catalog(id)) finish(resolve);
       });
     },
+  };
+}
+
+export function makePack(id, game = "2.1.25") {
+  const p = Object.assign(new ModPack(), {id, factorioVersion: game});
+  p.mods.set("base", {name: "base", version: game, enabled: true});
+  Object.defineProperty(p, "exportManifest", {get() { throw Error("Export access is forbidden"); }});
+  return p;
+}
+
+export function damageObject(directory, id) {
+  return rm(join(directory, "objects", id.slice(0, 2), id), {force: true});
+}
+
+// Setup-only controller environment for controller.test.js (zero assertion imports).
+export async function controllerEnvironment(t, run = simulateFactorio, {retryMs, game = "2.1.25"} = {}) {
+  const f = await scenario(t);
+  const service = await openService({...f.options, run});
+  await service.importInstallation(f.registration);
+  const credentials = {readToken: "reader", controllerToken: "controller"};
+  let http = await listen(service, credentials);
+  const port = Number(new URL(http.url).port);
+  const fields = {"controller.default_mod_pack_id": 1, "asset_library.service_url": http.url};
+  const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
+    .map(key => [key, new AsyncHook()]));
+  const packs = new Map([[1, makePack(1, game)], [2, makePack(2, game)]]);
+  for (const pack of packs.values()) {
+    pack.mods.set("quality", {name: "quality", version: game, enabled: true});
+    pack.mods.set("recycler", {name: "recycler", version: game, enabled: false});
+    pack.mods.set("paint", {...f.paint, enabled: true});
+  }
+  const {log, warnings, logger} = recorder();
+  const handlers = new Map();
+  const controller = {
+    config: {get: key => fields[key]}, hooks, modPacks: packs, instances: new Map(), subscriptions: new SubscriptionController(),
+    modStore: new ModStore(f.dir, new Map([["paint_1.0.0.zip", f.paint]])),
+    handle(type, fn) {
+      if (!plugin.messages.includes(type)) throw new Error("Unexpected message type: " + String(type));
+      handlers.set(type, fn);
+    },
+    sendTo() { throw new Error("Must not contact a Clusterio host"); },
+  };
+  const provider = await setupController({controller, plugin, logger},
+    {token: "controller", retryMs});
+  const connection = await AssetLibrary.connect({controller, plugins: {
+    checkEnabled: () => true, waitFor: async () => provider,
+  }});
+  async function wait(packId, state = "resolved") {
+    await t.waitFor(() => {
+      const actual = provider.status(packId);
+      if (actual.state !== state) throw new Error(`Expected ${state}, got ${actual.state}: ${JSON.stringify(actual)}`);
+    }, {timeout: 5000});
+  }
+  async function choose(id) {
+    fields["controller.default_mod_pack_id"] = id;
+    await hooks.controllerConfigFieldChanged.invoke("controller.default_mod_pack_id");
+  }
+  const stop = () => http.close();
+  async function start(next = service) { http = await listen(next, {...credentials, port}); }
+  t.after(async () => {
+    await hooks.shutdown.invoke();
+    await connection.close();
+    await stop();
+    await service.close();
+  });
+  return {
+    ...f, provider, service, http, hooks, connection,
+    command: handlers.get(LibraryCommand),
+    wait, choose, fields, controller, packs, log, warnings,
+    libraryStatus: handlers.get(LibraryStatusRequest),
+    stop, start,
+    request: (Type, data) => handlers.get(Type)(new Type(data), {id: 1}),
   };
 }
