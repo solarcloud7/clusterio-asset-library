@@ -1,4 +1,4 @@
-// Run all browser tests: pnpm run test:browser
+// Run selector browser tests: pnpm run test:browser:selectors
 // Install its browser once, from packages/plugin: npx playwright install --only-shell chromium
 import assert from "node:assert/strict";
 import {once} from "node:events";

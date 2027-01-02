@@ -56,7 +56,7 @@ jobs:
               const base = process.env.BASE_SHA;
               let diff = "";
               try {
-                diff = execFileSync("git", ["diff", "--name-only", `${base ? base : "HEAD~1"}...HEAD`], {encoding: "utf8"});
+                diff = execFileSync("git", ["diff", "--no-renames", "--name-only", `${base ? base : "HEAD~1"}...HEAD`], {encoding: "utf8"});
               } catch {
                 all();
               }
@@ -79,7 +79,7 @@ jobs:
                 f === ".gitignore" ||
                 f.startsWith(".agents/") ||
                 f.startsWith(".vscode/") ||
-                (f.endsWith(".md") && f !== "docs/selectors.md");
+                (f.endsWith(".md") && f !== "docs/selectors.md" && !f.startsWith("docs/consumers/"));
 
               for (const f of files) {
                 if (isShared(f)) {
@@ -90,7 +90,9 @@ jobs:
                 if (/^packages\/asset-library\/(?:belts|entities|images|machines|natural|offline|pipes|rails|vehicles)\//.test(f)) {
                   out.selectors = true;
                   out.service = true;
+                  out.controller = true;
                   out.browser_selectors = true;
+                  out.browser_plugin = true;
                   out.package = true;
                 } else if (
                   f === "packages/asset-library/package.json" ||
@@ -109,6 +111,8 @@ jobs:
                   out.browser_selectors = true;
                 } else if (f === "docs/selectors.md") {
                   out.selectors = true;
+                } else if (f.startsWith("docs/consumers/")) {
+                  out.service = true;
                 } else if (f.startsWith("packages/service/")) {
                   out.service = true;
                   out.controller = true;
@@ -128,6 +132,7 @@ jobs:
                   out.browser_plugin = true;
                   out.package = true;
                 } else if (f.startsWith("packages/plugin/")) {
+                  out.service = true;
                   out.controller = true;
                   out.browser_plugin = true;
                   out.package = true;
@@ -286,7 +291,12 @@ jobs:
             const outputs = needs.changes?.outputs ?? {};
             for (const [job, outKey] of Object.entries(map)) {
               const result = needs[job]?.result;
-              const wanted = outputs[outKey] === "true";
+              const raw = outputs[outKey];
+              if (raw !== "true" && raw !== "false") {
+                failures.push(`${job}: invalid change-filter output ${JSON.stringify(raw)}`);
+                continue;
+              }
+              const wanted = raw === "true";
               if (wanted && result !== "success") failures.push(`${job}: expected success, got ${result}`);
               if (!wanted && result !== "skipped") failures.push(`${job}: expected skipped, got ${result}`);
             }
