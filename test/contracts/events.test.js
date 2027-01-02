@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import {once} from "node:events";
+import {EventEmitter, once} from "node:events";
 import {rm} from "node:fs/promises";
 import {createServer, get, request as httpRequest} from "node:http";
 import test from "node:test";
@@ -97,19 +97,30 @@ test("a client without a free connection asks instead, and hears again when ther
     assert.equal((await once(request, "response"))[0].statusCode, 200);
   }
   const target = new URL(http.url);
-  let watchReconnect = false, streamAccepted = false, resyncCaptured = false;
-  const sseConnected = Promise.withResolvers();
-  const resyncDone = Promise.withResolvers();
+  const proxyEvents = new EventEmitter();
+  let watchReconnect = false, firstEventForwarded = false, resyncCaptured = false;
   const proxy = createServer((req, res) => {
+    const isResync = firstEventForwarded && !resyncCaptured && req.url.startsWith("/v1/selections/");
+    if (isResync) resyncCaptured = true;
     const upstream = httpRequest({hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers}, upRes => {
-      if (watchReconnect && req.url === "/v1/events" && upRes.statusCode === 200) {
-        streamAccepted = true;
-        sseConnected.resolve();
-      }
-      const isResync = streamAccepted && !resyncCaptured && req.url.startsWith("/v1/selections/");
-      if (isResync) resyncCaptured = true;
+      const isReconnectStream = watchReconnect && req.url === "/v1/events" && upRes.statusCode === 200;
       res.writeHead(upRes.statusCode, upRes.headers);
-      if (isResync) upRes.once("end", () => resyncDone.resolve());
+      if (isReconnectStream) {
+        let seen = "";
+        upRes.on("data", chunk => {
+          if (!firstEventForwarded) {
+            seen += chunk.toString("utf8");
+            if (seen.includes("data:")) {
+              firstEventForwarded = true;
+              proxyEvents.emit("sse-data");
+            }
+          }
+          res.write(chunk);
+        });
+        upRes.on("end", () => res.end());
+        return;
+      }
+      if (isResync) res.once("finish", () => proxyEvents.emit("resync-done"));
       upRes.pipe(res);
     });
     upstream.on("error", () => res.destroy());
@@ -128,19 +139,12 @@ test("a client without a free connection asks instead, and hears again when ther
   await service.declare("atlas", {required: [item]});
   await t.waitFor(() => assert.equal(seen.length, 1), {timeout: 5000});
   assert.deepEqual(errors, []);
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+  const resyncDone = once(proxyEvents, "resync-done", {signal});
   watchReconnect = true;
   for (const other of others) other.destroy();
-  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
-  const waitWithAbort = (promise, label) => Promise.race([
-    promise,
-    new Promise((_, reject) => {
-      signal.addEventListener("abort", () => reject(new Error(`Timed out waiting for ${label}`)), {once: true});
-    }),
-  ]);
-  // Wait for this client's genuine HTTP 200 /v1/events stream and its post-reconnect resync read.
-  await waitWithAbort(sseConnected.promise, "SSE stream HTTP 200");
-  await waitWithAbort(resyncDone.promise, "post-reconnect resync read");
-  await new Promise(resolve => setImmediate(resolve));
+  // Wait for a status read that arrived after this client's reconnect stream forwarded its first data: message.
+  await resyncDone;
   const reqsAfterReconnect = program.session.stats().requests;
   await service.declare("atlas", {required: [item, {...item, name: "copper"}]});
   await t.waitFor(() => assert.equal(seen.length, 2), {timeout: 5000});

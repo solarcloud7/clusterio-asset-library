@@ -143,5 +143,10 @@ test("selector widths stay compact across representative viewports and narrow ta
     await page.viewport(width, 900);
     await expect.poll(() => document.querySelector("tr[data-row='Alpha'] .al-version")?.getBoundingClientRect().width ?? 999).toBeLessThanOrEqual(240);
   }
-  await expect.poll(() => !!document.querySelector("[data-section='instances']")).toBe(true);
+  await expect.poll(() => document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
+  await expect.poll(() => {
+    const panel = document.querySelector("[data-section='instances']");
+    return panel ? panel.scrollWidth > panel.clientWidth : false;
+  }).toBe(true);
+  expect(getComputedStyle(document.querySelector("[data-section='instances']")).overflowX).toBe("auto");
 });

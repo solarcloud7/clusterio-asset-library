@@ -96,9 +96,18 @@ test("real service and controller items load, search, survive restart, and clear
   await f.restart();
   await page.getByLabel("Search by name").fill("");
   await expect(items.getByRole("status")).toHaveText("4 in Test pack 1");
+  await items.getByRole("button", {name: /water/}).click();
+  await expect(page.getByRole("img", {name: "water icon"})).toBeVisible();
+  expect(await page.getByRole("img", {name: "water icon"}).evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await page.waitForFunction(() => document.querySelector("[role=dialog]")?.contains(document.activeElement));
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 
+  f.allow([]);
   await page.evaluate(() => window.connection.allow([]));
   await expect(page.getByRole("link", {name: "Asset Library"})).toHaveCount(0);
+  await expect(page.getByText("You don't have permission to see these items")).toBeVisible();
+  await expect(items.locator(".al-tile")).toHaveCount(0);
   expect([...obs.origins]).toEqual([new URL(site.url).origin]);
   expect(obs.problems).toEqual([]);
 });

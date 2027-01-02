@@ -29,7 +29,7 @@ function useItems(client, {search, category, shown, turn}) {
     client.listItems({search, category, offset, limit: pageSize, snapshot: offset ? current.snapshot : undefined}).then(reply => {
       if (!live) return;
       if (!reply.items.length && offset < reply.total) throw new Error("The list of items ended early.");
-      setState(prev => ({key, queryKey, replyId: (prev.replyId ?? 0) + 1, ...reply, items: [...items, ...reply.items]}));
+      setState(prev => ({key, queryKey, replyId: offset === 0 ? (prev.replyId ?? 0) + 1 : (prev.replyId ?? 0), ...reply, items: [...items, ...reply.items]}));
     }).catch(failure => live && setState(prev => ({key, queryKey, replyId: prev.replyId ?? 0, items: [], error: failure})));
     return () => { live = false; };
   }, [client, key, queryKey, loading, items.length]);

@@ -13,7 +13,16 @@ export function createTestScope() {
     after(fn) { cleanups.push(fn); },
     async close() {
       controller.abort();
-      for (const fn of cleanups.splice(0).reverse()) await fn();
+      const errors = [];
+      for (const fn of cleanups.splice(0).reverse()) {
+        try {
+          await fn();
+        } catch (error) {
+          errors.push(error);
+        }
+      }
+      if (errors.length === 1) throw errors[0];
+      if (errors.length > 1) throw new AggregateError(errors, "Multiple test cleanups failed");
     },
   };
 }

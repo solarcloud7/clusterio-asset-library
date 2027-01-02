@@ -102,6 +102,7 @@ test("late search reply cannot overwrite the newer search result", async () => {
   await userEvent.fill(search, "new");
   await expect.element(page.getByText("1 match in Space Age")).toBeVisible();
 
+  const callsBeforeLateReply = client.listItems.mock.calls.length;
   await act(async () => {
     slow.resolve({
       snapshot: "snap-1",
@@ -115,6 +116,7 @@ test("late search reply cannot overwrite the newer search result", async () => {
   });
   await expect.element(page.getByRole("button", {name: /iron-plate/})).toBeVisible();
   await expect.element(page.getByRole("button", {name: /copper-plate/})).not.toBeInTheDocument();
+  expect(client.listItems).toHaveBeenCalledTimes(callsBeforeLateReply);
 });
 
 test("keyboard Enter opens item modal and Escape closes it returning focus to the tile", async () => {
@@ -304,6 +306,32 @@ test("same-revision repair restores missing artwork when a fresh list reply arri
   await expect.element(page.getByText("No picture")).not.toBeInTheDocument();
   await expect.poll(() => !!crudeTile.querySelector("img")).toBe(true);
   expect(page.getByRole("button", {name: /crude-oil/}).element()).toBe(crudeTile);
+});
+
+test("revoking permission clears loaded items and removes old tiles", async () => {
+  let denied = false;
+  const client = createItemsClient({
+    listItems: vi.fn(async () => {
+      if (denied) throw new Error("Permission denied");
+      return {
+        snapshot: "snap-1",
+        pack: packA,
+        offset: 0,
+        total: sampleItems.length,
+        categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+        items: sampleItems,
+      };
+    }),
+  });
+  const {rerender} = await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+  await expect.element(page.getByRole("button", {name: /iron-plate/})).toBeVisible();
+
+  denied = true;
+  await rerender(<Items client={client} turn="false/2" onFirst={() => {}}/>);
+  await expect.element(page.getByText("You don't have permission to see these items")).toBeVisible();
+  await expect.element(page.getByRole("button", {name: /iron-plate/})).not.toBeInTheDocument();
+  expect(document.querySelectorAll(".al-tile").length).toBe(0);
 });
 
 test("narrow viewport keeps item search and modal usable without overflow", async () => {

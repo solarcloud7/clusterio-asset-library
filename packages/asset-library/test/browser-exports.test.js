@@ -6,24 +6,37 @@ import test from "node:test";
 
 const pkgRoot = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const importPattern = /(?:^|\n)\s*(?:import|export)\s+(?:[^'"]*?\s+from\s+)?["']([^"']+)["']/g;
+const dynamicImportPattern = /\bimport\s*\(([^)]*)\)/g;
+const stringLiteralPattern = /^\s*(["'])([^"']+)\1\s*$/;
+
+function stripComments(source) {
+  return source.replace(/\/\*[\s\S]*?\*\/|(?<![:\\])\/\/[^\r\n]*/g, "");
+}
 
 async function collectImports(entryRel) {
   const visited = new Set();
   const external = new Set();
   const queue = [resolve(pkgRoot, entryRel)];
+  const record = (file, specifier) => {
+    if (!specifier.startsWith(".")) {
+      external.add(specifier);
+      return;
+    }
+    queue.push(resolve(dirname(file), specifier));
+  };
   while (queue.length) {
     const file = queue.pop();
     const rel = "/" + file.slice(pkgRoot.length + 1).replaceAll("\\", "/");
     if (visited.has(rel)) continue;
     visited.add(rel);
-    const source = await readFile(file, "utf8");
+    const source = stripComments(await readFile(file, "utf8"));
     for (const [, specifier] of source.matchAll(importPattern)) {
-      if (!specifier.startsWith(".")) {
-        external.add(specifier);
-        continue;
-      }
-      const next = resolve(dirname(file), specifier);
-      queue.push(next);
+      record(file, specifier);
+    }
+    for (const [, rawArg] of source.matchAll(dynamicImportPattern)) {
+      const literal = rawArg.match(stringLiteralPattern);
+      if (!literal) external.add(`dynamic:${rawArg.trim()}`);
+      else record(file, literal[2]);
     }
   }
   return {

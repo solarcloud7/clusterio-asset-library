@@ -56,7 +56,7 @@ export async function artworkFixture(t, {run = () => { throw new Error("Unexpect
   const credentials = {readToken: "reader", controllerToken: "controller"};
   let http = await listen(service, credentials);
   const port = Number(new URL(http.url).port);
-  const {open, denied, handlers, controller: links} = cluster(), {control, link, status} = open();
+  const {open, denied, handlers, controller: links} = cluster(), {control, link, status, allow} = open();
   const fields = {"asset_library.service_url": http.url, ...extra};
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
     .map(key => [key, new AsyncHook()]));
@@ -72,7 +72,7 @@ export async function artworkFixture(t, {run = () => { throw new Error("Unexpect
   });
   const {log, warnings, logger} = recorder();
   const provider = await setupController({controller, plugin, logger}, {token: "controller", ...timers});
-  return {control, link, status, open, denied, handlers, service, http, directory, fields, hooks, controller, provider, log, warnings,
+  return {control, link, status, allow, open, denied, handlers, service, http, directory, fields, hooks, controller, provider, log, warnings,
     async restart() { http = await listen(service, {...credentials, port}); }};
 }
 
