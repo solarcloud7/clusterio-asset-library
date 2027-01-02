@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import {hash} from "node:crypto";
 import {readFile, writeFile} from "node:fs/promises";
 import {join} from "node:path";
@@ -59,7 +58,22 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
   const provider = await setupController({controller, plugin: {name}, logger: logger(t)},
     {token: "controller"});
   t.after(() => Promise.all(shutdown.map(fn => fn())));
-  await t.waitFor(() => assert.ok(provider.catalog(1), JSON.stringify(provider.status(1))), {timeout: 5000});
+  if (!provider.catalog(1)) {
+    const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+    await new Promise((resolve, reject) => {
+      const finish = (fn, value) => {
+        off();
+        signal.removeEventListener("abort", onAbort);
+        fn(value);
+      };
+      const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog 1: ${JSON.stringify(provider.status(1))}`));
+      const off = provider.onCatalogChanged(() => {
+        if (provider.catalog(1)) finish(resolve);
+      });
+      signal.addEventListener("abort", onAbort, {once: true});
+      if (provider.catalog(1)) finish(resolve);
+    });
+  }
   controller.loadedPlugins = new Set(controller.pluginInfos);
   const plugins = {checkEnabled: key => key === name, waitFor: async key => key === name ? provider : undefined};
   const context = {controller, plugins, logger: logger(t)};

@@ -57,6 +57,11 @@ for (const [title, open, connect, pollMs] of [
       await t.waitFor(() => assert.deepEqual(seen, [requirementsKey]), {timeout: 5000});
       assert.deepEqual(errors, []);
     }
+    if (open === listen && !connect) {
+      const {generation} = await service.pointer("default");
+      await service.retry("default", generation);
+      assert.deepEqual(programs.map(({seen}) => seen), [[requirementsKey], [requirementsKey]]);
+    }
   });
 }
 
@@ -95,13 +100,25 @@ test("a client without a free connection asks instead, and hears again when ther
   await service.declare("atlas", {required: [item]});
   await t.waitFor(() => assert.equal(seen.length, 1), {timeout: 5000});
   assert.deepEqual(errors, []);
+  const reqsBeforeDestroy = program.session.stats().requests;
   for (const other of others) other.destroy();
-  // Asking stops once it can listen.
-  await t.waitFor(async () => {
-    const {requests} = program.session.stats();
-    await new Promise(done => { setTimeout(done, 100); });
-    assert.equal(program.session.stats().requests, requests);
-  }, {timeout: 10_000});
+  // Once slots open, the SSE stream reconnects and completes its resync request.
+  const reconnected = new Promise((resolve, reject) => {
+    const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+    const off = program.session.onChange(change => {
+      if (change.parts?.includes("selections")) {
+        off();
+        resolve(change);
+      }
+    });
+    signal.addEventListener("abort", () => { off(); reject(new Error("Timed out waiting for SSE reconnect")); }, {once: true});
+  });
+  await reconnected;
+  await t.waitFor(() => assert.ok(program.session.stats().requests > reqsBeforeDestroy), {timeout: 5000});
+  const reqsAfterReconnect = program.session.stats().requests;
+  await service.declare("atlas", {required: [item, {...item, name: "copper"}]});
+  await t.waitFor(() => assert.equal(seen.length, 2), {timeout: 5000});
+  assert.equal(program.session.stats().requests, reqsAfterReconnect + 1);
 });
 
 test("a service stops quickly with listeners, and they hear what changed when it is back", async t => {

@@ -188,7 +188,9 @@ test("a file that is deleted or repaired on the disk is announced, although nobo
   const announced = () => t.waitFor(() => assert(messages.some(({selections}) => selections?.includes("default"))), {interval: 5, timeout: 10_000});
   await rm(path, {force: true});
   await announced();
-  assert.equal((await service.status("default")).ready, false);
+  const damaged = await service.status("default");
+  assert.equal(damaged.ready, false);
+  assert.equal(damaged.gaps[0].missing[0].sha256, sha(shadow));
   await wait(50);
   messages.length = 0;
   await writeFile(path, shadow);

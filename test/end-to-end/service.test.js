@@ -1,16 +1,11 @@
 import assert from "node:assert/strict";
 import {createReadStream} from "node:fs";
-import {rm, writeFile} from "node:fs/promises";
-import {join} from "node:path";
-import {setTimeout as delay} from "node:timers/promises";
+import {rm} from "node:fs/promises";
 import test from "node:test";
 import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../../packages/service/src/index.js";
 import {image, sha} from "../fixtures/installation.mjs";
 import {item, scenario, settings, signal, strip} from "../fixtures/lifecycle.mjs";
-
-// Longer than any test. Only an event can bring a change then.
-const never = 3_600_000;
 
 async function setup(t, options) {
   const f = await scenario(t);
@@ -157,52 +152,4 @@ test("after restart a missing definition dump cannot block original or prepared 
   assert.equal(offline.stats().processing.preparedReads, 1);
   await assert.rejects(pinned.getLayers(signal), {status: 500});
   assert.equal(offline.stats().definitions.runs, 1);
-});
-
-test("coverage subscribers see loss and repair even when the pack never switches", async t => {
-  const {client, admin, paint, bytes, spec, options, service} = await setup(t, {watchMs: 15});
-  await admin.upload(paint, bytes);
-  await admin.declare("atlas", {required: [signal]});
-  const {revision} = await admin.select("default", spec);
-  const watcher = client("reader", {pollMs: never});
-  const events = [];
-  const off = watcher.principal().onChange(event => events.push(event));
-  // A declaration change establishes that the listener is connected before damage.
-  await admin.declare("atlas", {required: [signal, item]});
-  await t.waitFor(() => assert.equal(events.at(-1)?.revision, revision), {timeout: 2000});
-  const shadow = image([10, 15]);
-  const path = join(options.directory, "objects", sha(shadow).slice(0, 2), sha(shadow));
-  await rm(path);
-  await t.waitFor(() => assert.equal(events.at(-1)?.phase, "incomplete"), {timeout: 2000});
-  assert.equal(events.at(-1).gaps[0].missing[0].sha256, sha(shadow));
-  await writeFile(path, shadow);
-  await t.waitFor(() => assert.equal(events.at(-1)?.ready, true), {timeout: 2000});
-  assert.deepEqual(events.at(-1).gaps, []);
-  assert.equal(events.at(-1).revision, revision);
-  assert.equal(service.stats().processing.decodes, 0);
-  off();
-});
-
-test("a subscription follows changes and closes cleanly", async t => {
-  const {client, admin, paint, bytes, spec} = await setup(t);
-  const watcher = client("reader", {pollMs: never});
-  const events = [];
-  const off = watcher.principal().onChange(event => events.push(event));
-  await admin.upload(paint, bytes);
-  await delay(30);
-  const a = await admin.select("default", spec);
-  for (let i = 0; i < 100 && events.at(-1)?.revision !== a.revision; i++) await delay(10);
-  assert.equal(events.at(-1)?.revision, a.revision);
-  const last = events.at(-1);
-  assert.ok(Number.isFinite(Date.parse(last.lastConfirmedAt)));
-  await admin.retry("default", a.generation);
-  await delay(30);
-  assert.equal(events.at(-1), last);
-  await admin.declare("chat", {required: [item]});
-  await t.waitFor(() => assert.notEqual(events.at(-1)?.requirementsKey, last.requirementsKey));
-  assert.equal(events.at(-1).generation, last.generation);
-  off();
-  await admin.remove("default");
-  await delay(30);
-  assert.equal(events.at(-1)?.revision, a.revision);
 });

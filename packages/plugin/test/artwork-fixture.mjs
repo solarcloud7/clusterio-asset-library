@@ -1,4 +1,3 @@
-import assert from "node:assert/strict";
 import {once} from "node:events";
 import {mkdir, mkdtemp, readFile, rm, writeFile} from "node:fs/promises";
 import {createServer} from "node:http";
@@ -47,7 +46,7 @@ export async function factorioSite(t, size) {
     send(bytes) { file?.write(Buffer.alloc(bytes)); }};
 }
 
-export async function artworkFixture(t, {run = assert.fail, register, modPacks = new Map(), modStore, fields: extra, timers, library} = {}) {
+export async function artworkFixture(t, {run = () => { throw new Error("Unexpected Factorio definition run"); }, register, modPacks = new Map(), modStore, fields: extra, timers, library} = {}) {
   const directory = await mkdtemp(join(tmpdir(), "artwork-test-")), clientRoot = join(directory, "clients");
   await mkdir(clientRoot);
   const service = await openService({directory, run, clientRoot, ...library});
@@ -61,7 +60,7 @@ export async function artworkFixture(t, {run = assert.fail, register, modPacks =
     .map(key => [key, new AsyncHook()]));
   const controller = {
     ...links, hooks, config: {get: key => fields[key]}, modPacks, modStore,
-    sendTo() { assert.fail("Unexpected host access"); },
+    sendTo() { throw new Error("Unexpected host access"); },
   };
   t.after(async () => {
     await hooks.shutdown.invoke();
@@ -139,6 +138,22 @@ export async function packFixture(t, {items, absent = [], hold = () => {}, ...op
       packs.get(1).settings.startup.set("option", {value});
       await hooks.modPacksUpdated.invoke([packs.get(1)]);
     },
-    available: (id = 1) => t.waitFor(() => assert.ok(provider.catalog(id), JSON.stringify(provider.status(id))), {timeout: 5000}),
+    available(id = 1, timeoutMs = 5000) {
+      if (provider.catalog(id)) return Promise.resolve();
+      const signal = AbortSignal.any([t.signal, AbortSignal.timeout(timeoutMs)]);
+      return new Promise((resolve, reject) => {
+        const finish = (fn, value) => {
+          off();
+          signal.removeEventListener("abort", onAbort);
+          fn(value);
+        };
+        const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog ${id}: ${JSON.stringify(provider.status(id))}`));
+        const off = provider.onCatalogChanged(() => {
+          if (provider.catalog(id)) finish(resolve);
+        });
+        signal.addEventListener("abort", onAbort, {once: true});
+        if (provider.catalog(id)) finish(resolve);
+      });
+    },
   };
 }

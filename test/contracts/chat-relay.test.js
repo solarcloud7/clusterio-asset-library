@@ -7,7 +7,7 @@ import {AssetLibrary, pixelDigestV1} from "@solarcloud7/clusterio-asset-library"
 import {deepTile} from "../fixtures/open-chat-relay.mjs";
 import {open, openController} from "./setup.mjs";
 
-test("the service matches every visible icon in the existing Chat Relay contract", async t => {
+test("the service matches every visible icon in the vendored v1 icon contract", async t => {
   const fixture = JSON.parse(await readFile(new URL("../fixtures/chat-relay-v1.json", import.meta.url)));
   const {path, categories, bytes, sample, service, http, connection, ...f} = await open(t);
   await service.importMod(sample, [bytes]);
@@ -34,8 +34,8 @@ test("the service matches every visible icon in the existing Chat Relay contract
   assert.equal(service.stats().processing.visualDigests, before.visualDigests);
 });
 
-// The acceptance rules of readImage in Chat Relay's lib/graphics.ts.
-async function readImage(snapshot, {type, name, source, digest}) {
+// Validate the generic capped-icon provider contract (square 1..128 px, exact visual digest).
+async function readCappedIcon(snapshot, {type, name, source, digest}) {
   const asset = await snapshot.getIcon({type, name, source});
   if (!asset || asset.source !== source || !Number.isInteger(asset.width)
     || asset.width < 1 || asset.width > 128 || asset.width !== asset.height) return;
@@ -45,7 +45,7 @@ async function readImage(snapshot, {type, name, source, digest}) {
   return pixelDigestV1({width: asset.width, height: asset.height, data}) === digest ? asset : undefined;
 }
 
-test("Chat Relay accepts large artwork through the controller while direct clients keep full-size images", async t => {
+test("controller snapshots enforce capped icon sizes while direct clients keep full-size images", async t => {
   const f = await open(t, {large: true});
   const {categories, service} = f;
   const {connection} = await openController(t, f);
@@ -53,8 +53,8 @@ test("Chat Relay accepts large artwork through the controller while direct clien
   const inventory = await snapshot.getInventory(Object.keys(categories));
   const sizes = {};
   for (const row of inventory) {
-    const image = await readImage(snapshot, row);
-    assert.ok(image, "Chat Relay rejects " + row.type + "/" + row.name);
+    const image = await readCappedIcon(snapshot, row);
+    assert.ok(image, "Capped icon contract rejects " + row.type + "/" + row.name);
     sizes[row.type + "/" + row.name] = image.width;
   }
   const expected = {"item/large-plate": 64, "technology/automation": 128, "technology/badged": 128,
@@ -183,7 +183,7 @@ test("a controller snapshot requests one native icon with its own digest and ret
   const inventory = await snapshot.getInventory(["technology"]);
   const row = inventory.find(r => r.name === query.name);
   assert.notEqual(row.digest, native.digest);
-  assert.equal((await readImage(snapshot, row)).width, 128);
+  assert.equal((await readCappedIcon(snapshot, row)).width, 128);
   const before = f.service.stats().processing;
   assert.equal((await snapshot.getNativeIcon({type: row.type, name: row.name})).digest, native.digest);
   assert.deepEqual(await snapshot.getInventory(["technology"]), inventory);

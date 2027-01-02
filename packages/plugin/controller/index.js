@@ -334,7 +334,7 @@ export default async function setupController({controller, plugin, logger: outpu
     }
     if (problem && result.missing?.length) throw problem;
     job.held = false;
-    publish(job, result);
+    return result;
   }
 
   function failed(job, error, since) {
@@ -464,10 +464,15 @@ export default async function setupController({controller, plugin, logger: outpu
     if (!job.client) return;
     job.busy = true;
     const since = failures.generation();
-    void synchronize(job).then(() => {
-      if (job === current && !stopped) failures.worked("synchronization");
+    void synchronize(job).then(result => {
+      job.busy = false;
+      if (job !== current || stopped) return;
+      failures.worked("synchronization");
+      if (result) publish(job, result);
     }, error => {
-      if (job === current && !stopped) failed(job, error, since);
+      job.busy = false;
+      if (job !== current || stopped) return;
+      failed(job, error, since);
     }).finally(() => {
       job.busy = false;
       if (job !== current || stopped) return;
