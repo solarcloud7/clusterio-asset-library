@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import {EventEmitter, once} from "node:events";
 import {test} from "node:test";
 import {AsyncHook, SubscriptionController} from "@clusterio/lib";
 import {LibraryCommand, plugin} from "../index.js";
 import setupController from "../controller/index.js";
 import {describePack} from "../controller/pack.js";
+import {waitForCatalog} from "../../../test/fixtures/service-stack.mjs";
 import {makePack, recorder} from "./artwork-fixture.mjs";
 
 const revA = "a".repeat(64);
@@ -11,15 +13,10 @@ const revB = "b".repeat(64);
 const game = "2.1.25";
 
 // Setup-only in-memory connectService double (zero HTTP server, zero temp dir, zero assertions).
-function fakeService({pointerImpl, selectImpl, statusImpl} = {}) {
+function fakeService({pointerImpl} = {}) {
   const listeners = new Set();
+  const events = new EventEmitter();
   const calls = {connect: [], pointer: 0, select: 0, retry: 0, status: 0, close: 0};
-  let pointerWaiters = [];
-  let statusWaiters = [];
-  const notify = (list, count) => {
-    const waiters = list.splice(0);
-    for (const check of waiters) check(count);
-  };
   const connectService = options => {
     calls.connect.push(options);
     return {
@@ -32,16 +29,16 @@ function fakeService({pointerImpl, selectImpl, statusImpl} = {}) {
         try {
           return await pointerImpl(name, index);
         } finally {
-          notify(pointerWaiters, index);
+          events.emit(`pointer:${index}`);
         }
       },
       async select(name) {
-        const index = ++calls.select;
-        return selectImpl ? selectImpl(name, index) : pointerImpl(name, calls.pointer);
+        calls.select++;
+        return pointerImpl(name, calls.pointer);
       },
       async retry(name) {
-        const index = ++calls.retry;
-        return selectImpl ? selectImpl(name, index) : pointerImpl(name, calls.pointer);
+        calls.retry++;
+        return pointerImpl(name, calls.pointer);
       },
       async remove() { return {}; },
       async list() { return []; },
@@ -53,9 +50,9 @@ function fakeService({pointerImpl, selectImpl, statusImpl} = {}) {
           async status() {
             const index = ++calls.status;
             try {
-              return statusImpl ? await statusImpl(name, index) : await pointerImpl(name, calls.pointer);
+              return await pointerImpl(name, calls.pointer);
             } finally {
-              notify(statusWaiters, index);
+              events.emit(`status:${index}`);
             }
           },
         };
@@ -66,35 +63,17 @@ function fakeService({pointerImpl, selectImpl, statusImpl} = {}) {
       },
     };
   };
-  const waitFor = (getCount, waiters, label, target, signal) => {
-    if (getCount() >= target) return Promise.resolve();
-    const bound = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-    return new Promise((resolve, reject) => {
-      const onAbort = () => reject(new Error(`Timed out waiting for ${label} call ${target}`));
-      const check = count => {
-        if (count < target) {
-          waiters.push(check);
-          return;
-        }
-        bound.removeEventListener("abort", onAbort);
-        resolve();
-      };
-      bound.addEventListener("abort", onAbort, {once: true});
-      waiters.push(check);
-    });
-  };
   return {
     connectService,
     calls,
+    events,
     emitChange(event = {parts: ["selections"], selections: ["clusterio.default"]}) {
       for (const listener of [...listeners]) listener(event);
     },
-    waitForPointerCall: (target, signal) => waitFor(() => calls.pointer, pointerWaiters, "pointer", target, signal),
-    waitForStatusCall: (target, signal) => waitFor(() => calls.status, statusWaiters, "status", target, signal),
   };
 }
 
-async function setupDI(t, {connectService, url = "http://127.0.0.1:1234", token = "controller", pollMs = 3_600_000, retryMs = 3_600_000}) {
+async function setupDI(t, {connectService, url = "http://127.0.0.1:1234", token = "controller", pollMs = 3_600_000}) {
   const hooks = Object.fromEntries(["controllerConfigFieldChanged", "modPacksUpdated", "modsUpdated", "shutdown"]
     .map(key => [key, new AsyncHook()]));
   const pack = makePack(1, game);
@@ -110,41 +89,33 @@ async function setupDI(t, {connectService, url = "http://127.0.0.1:1234", token 
     handle(type, fn) { handlers.set(type, fn); },
     sendTo() { throw new Error("Unexpected host access"); },
   };
-  const {log, warnings, logger} = recorder();
-  const provider = await setupController({controller, plugin, logger}, {token, pollMs, retryMs, connectService});
+  const {log, warnings, logger: baseLogger} = recorder();
+  const logEvents = new EventEmitter();
+  const logger = {
+    ...baseLogger,
+    warn(text, ...rest) {
+      baseLogger.warn(text, ...rest);
+      logEvents.emit("warn", text);
+    },
+  };
+  const provider = await setupController({controller, plugin, logger}, {token, pollMs, retryMs: 3_600_000, connectService});
   t.after(() => hooks.shutdown.invoke());
-  return {provider, hooks, command: handlers.get(LibraryCommand), log, warnings};
+  return {provider, hooks, command: handlers.get(LibraryCommand), log, warnings, logEvents};
 }
 
-function validPointer(spec, {name = "clusterio.default", generation = "g1", revision = revA, phase = "resolved"} = {}) {
+function validPointer(spec, {name = "clusterio.default", generation = "g1", revision = revA} = {}) {
   return {
     name,
     packId: 1,
     generation,
     revision,
-    phase,
+    phase: "resolved",
     iconLimits: true,
     requirementsKey: "k1",
     missing: [],
     gaps: [],
     definitionIdentity: {game: spec.game, settingsSha256: spec.settingsSha256, mods: spec.mods},
   };
-}
-
-function waitForEvent(register, predicate, signal) {
-  if (predicate()) return Promise.resolve();
-  const bound = AbortSignal.any([signal, AbortSignal.timeout(5000)]);
-  return new Promise((resolve, reject) => {
-    const finish = (fn, value) => {
-      off();
-      bound.removeEventListener("abort", onAbort);
-      fn(value);
-    };
-    const onAbort = () => finish(reject, new Error("Timed out waiting for controller state"));
-    const off = register(() => { if (predicate()) finish(resolve); });
-    bound.addEventListener("abort", onAbort, {once: true});
-    if (predicate()) finish(resolve);
-  });
 }
 
 test("outage retains verified publication while non-outage rejection withdraws it", async t => {
@@ -157,22 +128,26 @@ test("outage retains verified publication while non-outage rejection withdraws i
       return validPointer(spec, {name});
     },
   });
-  const {provider} = await setupDI(t, {connectService: fake.connectService});
-  await waitForEvent(provider.onCatalogChanged, () => provider.catalog(1)?.revision === revA, t.signal);
+  const {provider, logEvents} = await setupDI(t, {connectService: fake.connectService});
+  await waitForCatalog(provider, 1, t.signal);
+  assert.equal(provider.catalog(1)?.revision, revA);
 
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
   mode = "outage";
-  const outageObserved = fake.waitForPointerCall(fake.calls.pointer + 1, t.signal);
+  const outageLogged = once(logEvents, "warn", {signal});
   fake.emitChange();
-  await outageObserved;
-  await new Promise(resolve => setImmediate(resolve));
+  await outageLogged;
   assert.equal(provider.catalog(1)?.revision, revA);
   assert.equal(provider.status(1).available, true);
+  assert.equal(provider.status(1).state, "waiting");
 
+  const catalogEvents = new EventEmitter();
+  const off = provider.onCatalogChanged(() => { if (!provider.catalog(1)) catalogEvents.emit("withdrawn"); });
+  t.after(off);
   mode = "reject";
-  const rejectObserved = fake.waitForStatusCall(fake.calls.status + 1, t.signal);
+  const withdrawn = once(catalogEvents, "withdrawn", {signal});
   fake.emitChange();
-  await rejectObserved;
-  await waitForEvent(provider.onCatalogChanged, () => !provider.catalog(1), t.signal);
+  await withdrawn;
   assert.equal(provider.catalog(1), undefined);
   assert.equal(provider.status(1).state, "failed");
 });
@@ -184,7 +159,7 @@ test("synchronous rebuild inside onCatalogChanged while busy clears triggers a f
     pointerImpl: async name => validPointer(spec, {name, revision, generation: revision === revA ? "g1" : "g2"}),
   });
   const {provider, command} = await setupDI(t, {connectService: fake.connectService});
-  await waitForEvent(provider.onCatalogChanged, () => provider.catalog(1)?.revision === revA, t.signal);
+  await waitForCatalog(provider, 1, t.signal);
 
   let triggered = false;
   const off = provider.onCatalogChanged(() => {
@@ -195,11 +170,12 @@ test("synchronous rebuild inside onCatalogChanged while busy clears triggers a f
   t.after(off);
 
   const before = fake.calls.pointer;
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+  const followUp = once(fake.events, `pointer:${before + 2}`, {signal});
   revision = revB;
   void command(new LibraryCommand("rebuild", 1), {id: 1});
-  await fake.waitForPointerCall(before + 2, t.signal);
+  await followUp;
   assert.ok(triggered);
-  assert.ok(fake.calls.pointer >= before + 2);
 });
 
 test("connectService throwing synchronously sets failed state and logs warning", async t => {
@@ -209,6 +185,7 @@ test("connectService throwing synchronously sets failed state and logs warning",
   assert.equal(provider.status(1).state, "failed");
   assert.equal(provider.catalog(1), undefined);
   assert.equal(warnings.length, 1);
+  assert.match(warnings[0], /The address or token of the Asset Library is invalid\./);
 });
 
 test("connectService receives configured url, token, and pollMs and closes cleanly on shutdown", async t => {
@@ -222,7 +199,7 @@ test("connectService receives configured url, token, and pollMs and closes clean
     token: "secret-token",
     pollMs: 12_345,
   });
-  await waitForEvent(provider.onCatalogChanged, () => !!provider.catalog(1), t.signal);
+  await waitForCatalog(provider, 1, t.signal);
   assert.equal(fake.calls.connect.length, 1);
   assert.equal(fake.calls.connect[0].url, "http://127.0.0.1:4321");
   assert.equal(fake.calls.connect[0].token, "secret-token");
