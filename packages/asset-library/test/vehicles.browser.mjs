@@ -1,4 +1,4 @@
-// Run all browser tests: pnpm run test:browser
+// Run selector browser tests: pnpm run test:browser:selectors
 import assert from "node:assert/strict";
 import {readFile} from "node:fs/promises";
 import {createRequire} from "node:module";
