@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {machinePicture} from "../machines/index.js";
+import {machinePicture} from "../../machines/index.js";
 
 test("an offline browser places the selected cell from a generated sheet onto OffscreenCanvas", () => {
   const prototype = {

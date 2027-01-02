@@ -24,7 +24,7 @@ export default [
   },
   {
     // The dashboard tests also pass functions to a browser.
-    files: ["packages/plugin/web/**", "packages/*/test/*.browser.mjs", "packages/*/test/**/*.browser.test.js", "packages/plugin/test/ui/**/*.jsx"],
+    files: ["packages/plugin/web/**", "packages/*/test/**/*.browser.test.js", "packages/plugin/test/ui/**/*.jsx", "packages/plugin/test/e2e/**/*.js"],
     languageOptions: {globals: readable(["document", "window", "getComputedStyle", "innerHeight", "innerWidth",
       "location", "history", "Image", "ImageData", "IntersectionObserver", "ResizeObserver", "requestAnimationFrame",
       "cancelAnimationFrame", "OffscreenCanvas", "Blob", "URL"])},

@@ -1,7 +1,7 @@
 import {expect, test} from "vitest";
-import elevatedSource from "../rails/elevated.js?raw";
-import * as rails from "../rails/index.js";
-import signalsSource from "../rails/signals.js?raw";
+import elevatedSource from "../../rails/elevated.js?raw";
+import * as rails from "../../rails/index.js";
+import signalsSource from "../../rails/signals.js?raw";
 
 const types = ["straight-rail", "half-diagonal-rail", "curved-rail-a", "curved-rail-b"];
 const pack = (revision, prototypeChecksum, firstId) => ({

@@ -15,7 +15,7 @@
     "test:controller": "node --test packages/plugin/test/*.test.js",
     "test:browser:selectors": "vitest run --project selectors",
     "test:ui": "vitest run --project ui",
-    "test:browser:plugin": "node --test packages/plugin/test/*.browser.mjs",
+    "test:e2e": "playwright test",
     "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts && tsc -p packages/asset-library/tsconfig.json",
     "test:package": "pnpm --filter @solarcloud7/clusterio-asset-library-plugin build && node ci/package.mjs",
     "service": "node packages/service/cli/main.js",

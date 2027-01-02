@@ -1,6 +1,6 @@
 import {expect, test} from "vitest";
-import {plantPicture, renderPlant} from "../natural/index.js";
-import {age, plant, plantGrid, plantPixels} from "../../../test/fixtures/plant.mjs";
+import {plantPicture, renderPlant} from "../../natural/index.js";
+import {age, plant, plantGrid, plantPixels} from "../../../../test/fixtures/plant.mjs";
 
 test("browser renders juvenile and mature plant cells across a same-origin iframe OffscreenCanvas", async () => {
   const p = plant();

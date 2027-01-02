@@ -1,5 +1,5 @@
 import {expect, test} from "vitest";
-import {rampWheels, vehiclePicture} from "../vehicles/index.js";
+import {rampWheels, vehiclePicture} from "../../vehicles/index.js";
 
 test("an offline browser draws a wagon from generated sheets at expected positions", () => {
   const sheet = (id, direction_count) => ({filename: id, size: 32, direction_count});

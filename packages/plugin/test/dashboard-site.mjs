@@ -142,7 +142,7 @@ export async function buildSite(output) {
   return {html, folders: {host: shell, plugin: output}};
 }
 
-export async function serve(t, {html, folders}) {
+export async function startServer({html, folders}) {
   const types = {js: "text/javascript", css: "text/css", png: "image/png"};
   const server = createServer(async (request, response) => {
     const {pathname, searchParams} = new URL(request.url, "http://localhost");
@@ -158,9 +158,11 @@ export async function serve(t, {html, folders}) {
   });
   server.listen(0, "127.0.0.1");
   await once(server, "listening");
-  t.after(() => new Promise(resolve => {
-    server.close(resolve);
-    server.closeAllConnections();
-  }));
-  return "http://127.0.0.1:" + server.address().port;
+  return {
+    url: "http://127.0.0.1:" + server.address().port,
+    close: () => new Promise(resolve => {
+      server.close(resolve);
+      server.closeAllConnections();
+    }),
+  };
 }

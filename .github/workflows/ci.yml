@@ -28,7 +28,7 @@ jobs:
       controller: ${{ steps.filter.outputs.controller }}
       browser_selectors: ${{ steps.filter.outputs.browser_selectors }}
       ui: ${{ steps.filter.outputs.ui }}
-      browser_plugin: ${{ steps.filter.outputs.browser_plugin }}
+      e2e: ${{ steps.filter.outputs.e2e }}
       package: ${{ steps.filter.outputs.package }}
     steps:
       - &checkout
@@ -47,7 +47,7 @@ jobs:
             import {execFileSync} from "node:child_process";
             import {appendFileSync} from "node:fs";
 
-            const keys = ["selectors", "service", "controller", "browser_selectors", "ui", "browser_plugin", "package"];
+            const keys = ["selectors", "service", "controller", "browser_selectors", "ui", "e2e", "package"];
             const out = Object.fromEntries(keys.map(k => [k, false]));
             const all = () => { for (const k of keys) out[k] = true; };
 
@@ -69,6 +69,7 @@ jobs:
                 f === "pnpm-lock.yaml" ||
                 f === "pnpm-workspace.yaml" ||
                 f === "vitest.config.js" ||
+                f === "playwright.config.js" ||
                 /^eslint\.config\./.test(f) ||
                 f === ".github/workflows/ci.yml" ||
                 f.startsWith("ci/") ||
@@ -94,7 +95,7 @@ jobs:
                   out.service = true;
                   out.controller = true;
                   out.browser_selectors = true;
-                  out.browser_plugin = true;
+                  out.e2e = true;
                   out.package = true;
                 } else if (
                   f === "packages/asset-library/package.json" ||
@@ -104,12 +105,12 @@ jobs:
                   out.selectors = true;
                   out.service = true;
                   out.controller = true;
-                  out.browser_plugin = true;
+                  out.e2e = true;
                   out.package = true;
                   if (f === "packages/asset-library/package.json") out.browser_selectors = true;
                 } else if (/^packages\/asset-library\/test\/.*\.test\.js$/.test(f)) {
                   out.selectors = true;
-                } else if (/^packages\/asset-library\/test\/.*\.browser\.(?:mjs|test\.js)$/.test(f)) {
+                } else if (/^packages\/asset-library\/test\/browser\//.test(f)) {
                   out.browser_selectors = true;
                 } else if (f === "docs/selectors.md") {
                   out.selectors = true;
@@ -118,7 +119,7 @@ jobs:
                 } else if (f.startsWith("packages/service/")) {
                   out.service = true;
                   out.controller = true;
-                  out.browser_plugin = true;
+                  out.e2e = true;
                   out.package = true;
                 } else if (
                   /^test\/[^/]+\.test\.js$/.test(f) ||
@@ -129,7 +130,7 @@ jobs:
                 } else if (f.startsWith("packages/plugin/web/")) {
                   out.controller = true;
                   out.ui = true;
-                  out.browser_plugin = true;
+                  out.e2e = true;
                   out.package = true;
                 } else if (
                   f.startsWith("packages/plugin/test/ui/") ||
@@ -138,19 +139,19 @@ jobs:
                   out.ui = true;
                   if (/^packages\/plugin\/test\/status-(?:fixtures|replies)\.mjs$/.test(f)) {
                     out.controller = true;
-                    out.browser_plugin = true;
+                    out.e2e = true;
                   }
                 } else if (
-                  /^packages\/plugin\/test\/.*\.browser\.mjs$/.test(f) ||
+                  f.startsWith("packages/plugin/test/e2e/") ||
                   f === "packages/plugin/test/dashboard-site.mjs"
                 ) {
-                  out.browser_plugin = true;
+                  out.e2e = true;
                 } else if (/^packages\/plugin\/test\/.*\.test\.js$/.test(f)) {
                   out.controller = true;
                 } else if (f.startsWith("packages/plugin/")) {
                   out.service = true;
                   out.controller = true;
-                  out.browser_plugin = true;
+                  out.e2e = true;
                   out.package = true;
                 } else {
                   all();
@@ -237,7 +238,7 @@ jobs:
       - *node
       - *install
       - name: Test offline selector browser modules
-        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser:selectors
+        run: pnpm exec playwright install --with-deps --only-shell chromium && pnpm run test:browser:selectors
 
   ui:
     needs: changes
@@ -250,11 +251,11 @@ jobs:
       - *node
       - *install
       - name: Test plugin UI components in Chromium
-        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:ui
+        run: pnpm exec playwright install --with-deps --only-shell chromium && pnpm run test:ui
 
-  browser-plugin:
+  e2e:
     needs: changes
-    if: needs.changes.outputs.browser_plugin == 'true'
+    if: needs.changes.outputs.e2e == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -262,8 +263,8 @@ jobs:
       - *pnpm
       - *node
       - *install
-      - name: Test Clusterio plugin pages in Chromium
-        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser:plugin
+      - name: Test Clusterio plugin shell in Chromium
+        run: pnpm exec playwright install --with-deps --only-shell chromium && pnpm run test:e2e
 
   package:
     needs: changes
@@ -294,7 +295,7 @@ jobs:
           retention-days: 30
 
   ci-ok:
-    needs: [changes, lint, selectors, service, controller, browser-selectors, ui, browser-plugin, package]
+    needs: [changes, lint, selectors, service, controller, browser-selectors, ui, e2e, package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -311,7 +312,7 @@ jobs:
               controller: "controller",
               "browser-selectors": "browser_selectors",
               ui: "ui",
-              "browser-plugin": "browser_plugin",
+              e2e: "e2e",
               package: "package",
             };
             const failures = [];

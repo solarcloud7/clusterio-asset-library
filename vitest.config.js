@@ -21,7 +21,7 @@ export default defineConfig({
       {
         test: {
           name: "selectors",
-          include: ["packages/asset-library/test/**/*.browser.test.js"],
+          include: ["packages/asset-library/test/browser/**/*.browser.test.js"],
           browser: {
             enabled: true,
             headless: true,
