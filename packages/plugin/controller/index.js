@@ -53,6 +53,7 @@ function absence(missing = []) {
 
 export default async function setupController({controller, plugin, logger: output}, {
   token = process.env.FACTORIO_ASSET_CONTROLLER_TOKEN, retryMs = 30_000, listRetryMs, pollMs, service,
+  connectService = AssetLibrary.connectService,
 } = {}) {
   const {config, hooks} = controller, logger = tidy(output);
   const principal = () => config.get("controller.default_mod_pack_id");
@@ -409,7 +410,7 @@ export default async function setupController({controller, plugin, logger: outpu
 
   // Closing the session also ends its announcements.
   function open(url, token) {
-    const client = AssetLibrary.connectService({url, token, pollMs,
+    const client = connectService({url, token, pollMs,
       onError: error => failures.tell("inventory", "Asset Library: " + describeError(error))});
     client.onChange(heard);
     return client;
