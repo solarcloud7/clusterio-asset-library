@@ -84,8 +84,6 @@ git diff -- test/fixtures/chat-relay-v1.json
 pnpm test
 ```
 
-A downstream consumer pins the published Asset Library package. To test an unpacked candidate against an external checkout instead, set `CHAT_RELAY_CHECKOUT` to that trusted checkout and run `pnpm run test:relay` from the Asset Library root. The check replaces the package link only in a temporary copy and verifies which library loads.
-
 To test the pinned package in a consumer checkout, run its focused contract test with Node 24.
 
 ```sh

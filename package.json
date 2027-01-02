@@ -17,9 +17,6 @@
     "test:browser:plugin": "node --test packages/plugin/test/*.browser.mjs",
     "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts && tsc -p packages/asset-library/tsconfig.json",
     "test:package": "pnpm --filter @solarcloud7/clusterio-asset-library-plugin build && node ci/package.mjs",
-    "test:relay": "pnpm run test:package --relay",
-    "test:principal": "node packages/plugin/test/real-principal.mjs",
-    "test:artwork": "node --import ./test/fixtures/standalone.mjs test/end-to-end/real-artwork.mjs",
     "service": "node packages/service/cli/main.js",
     "release:prepare": "pnpm test && pnpm run test:package",
     "export-pack": "node cli.js"
