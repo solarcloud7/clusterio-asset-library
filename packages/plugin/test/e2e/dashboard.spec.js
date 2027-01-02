@@ -98,7 +98,7 @@ test("real service and controller items load, search, survive restart, and clear
   await expect(items.getByRole("status")).toHaveText("4 in Test pack 1");
   await items.getByRole("button", {name: /water/}).click();
   await expect(page.getByRole("img", {name: "water icon"})).toBeVisible();
-  expect(await page.getByRole("img", {name: "water icon"}).evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
+  await expect.poll(() => page.getByRole("img", {name: "water icon"}).evaluate(img => img.naturalWidth)).toBeGreaterThan(0);
   await page.waitForFunction(() => document.querySelector("[role=dialog]")?.contains(document.activeElement));
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toHaveCount(0);

@@ -185,7 +185,6 @@ export function Items({client, turn, colors, onFirst}) {
     if (known.current) setChanged(true);
     known.current = pack.revision;
     close();
-    setShown(pageSize);
     if (category && !categories.some(({name}) => name === category)) setCategory("");
   }, [snapshot]);
 

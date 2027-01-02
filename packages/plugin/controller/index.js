@@ -468,7 +468,11 @@ export default async function setupController({controller, plugin, logger: outpu
       job.busy = false;
       if (job !== current || stopped) return;
       failures.worked("synchronization");
-      if (result) publish(job, result);
+      try {
+        if (result) publish(job, result);
+      } catch (error) {
+        failed(job, error, since);
+      }
     }, error => {
       job.busy = false;
       if (job !== current || stopped) return;

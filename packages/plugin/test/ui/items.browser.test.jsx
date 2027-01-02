@@ -515,6 +515,51 @@ test("background reload while modal is open past page 1 keeps shown pages, tile,
   await expect.poll(() => document.activeElement).toBe(tile125);
 });
 
+test("changing pack revision past page 1 keeps shown items without a stale Show more button", async () => {
+  const manyItems = Array.from({length: 150}, (_, i) => ({
+    category: "item",
+    type: "item",
+    name: "item-" + String(i).padStart(3, "0"),
+    available: true,
+  }));
+  const pngPromise = makePngBase64(32, 32, [90, 170, 240, 255]);
+  let currentPack = packA;
+  const client = createItemsClient({
+    listItems: vi.fn(async ({offset = 0, limit = 120, snapshot}) => {
+      if (currentPack === packB && snapshot === "snap-a") {
+        throw Object.assign(new Error("Pack changed"), {state: "changed"});
+      }
+      return {
+        snapshot: currentPack === packA ? "snap-a" : "snap-b",
+        pack: currentPack,
+        offset,
+        total: manyItems.length,
+        categories: [{name: "item", count: manyItems.length}],
+        items: manyItems.slice(offset, offset + limit),
+      };
+    }),
+    pictures: vi.fn((snapshot, item, callback) => {
+      let active = true;
+      pngPromise.then(png => {
+        if (active) callback({picture: {width: 32, height: 32, png}});
+      });
+      return () => { active = false; };
+    }),
+  });
+  const {rerender} = await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(120);
+  await page.getByRole("button", {name: "Show more"}).click();
+  await expect.poll(() => document.querySelectorAll(".al-tile").length).toBe(150);
+  await expect.element(page.getByRole("button", {name: "Show more"})).not.toBeInTheDocument();
+
+  currentPack = packB;
+  await rerender(<Items client={client} turn="true/2" onFirst={() => {}}/>);
+  await expect.element(page.getByText("The pack changed, so its items were loaded again.")).toBeVisible();
+  await expect.element(page.getByText("150 in Bob's Pack")).toBeVisible();
+  expect(document.querySelectorAll(".al-tile").length).toBe(150);
+  await expect.element(page.getByRole("button", {name: "Show more"})).not.toBeInTheDocument();
+});
+
 test("narrow viewport keeps item search and modal usable without overflow", async () => {
   await page.viewport(390, 844);
   const client = createItemsClient();
