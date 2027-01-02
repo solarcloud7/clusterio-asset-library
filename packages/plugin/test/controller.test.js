@@ -1598,3 +1598,24 @@ test("a service without icon limits is reported as incompatible and never publis
   assert.equal(f.provider.catalog(1), undefined);
   assert.equal(f.provider.status(1).state, "incompatible");
 });
+
+test("a rebuild triggered synchronously from onCatalogChanged is not dropped while busy clears", async t => {
+  const f = await environment(t);
+  await f.wait(1);
+  const realFetch = globalThis.fetch;
+  let syncs = 0;
+  t.mock.method(globalThis, "fetch", (url, options) => {
+    if ((!options?.method || options.method === "GET") && String(url).endsWith("/v1/selections/clusterio.default")) syncs++;
+    return realFetch(url, options);
+  });
+  let triggered = false;
+  t.after(f.provider.onCatalogChanged(packId => {
+    if (packId === 2 && !triggered && f.provider.catalog(2)) {
+      triggered = true;
+      void f.command({action: "rebuild", packId: 2});
+    }
+  }));
+  await f.choose(2);
+  await t.waitFor(() => assert.equal(syncs, 2), {timeout: 5000});
+  assert.equal(triggered, true);
+});

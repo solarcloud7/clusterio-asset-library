@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import {once} from "node:events";
 import {rm} from "node:fs/promises";
-import {get} from "node:http";
+import {createServer, get, request as httpRequest} from "node:http";
 import test from "node:test";
 import {AssetLibrary, serviceParts} from "@solarcloud7/clusterio-asset-library";
 import {listen, openService} from "../../packages/service/src/index.js";
@@ -90,31 +90,57 @@ test("a refused token is announced once, as without events", async t => {
 });
 
 test("a client without a free connection asks instead, and hears again when there is one", async t => {
-  const {service, http, client} = await setup(t), others = [];
+  const {service, http} = await setup(t), others = [];
   for (let i = 0; i < 16; i++) {
     const request = get(http.url + "/v1/events", {agent: false, headers: {authorization: "Bearer reader"}});
     others.push(request);
     assert.equal((await once(request, "response"))[0].statusCode, 200);
   }
-  const program = client("reader", {pollMs: 10}), {seen, errors} = await followed(t, program);
+  const target = new URL(http.url);
+  let watchReconnect = false, streamAccepted = false, resyncCaptured = false;
+  const sseConnected = Promise.withResolvers();
+  const resyncDone = Promise.withResolvers();
+  const proxy = createServer((req, res) => {
+    const upstream = httpRequest({hostname: target.hostname, port: target.port, path: req.url, method: req.method, headers: req.headers}, upRes => {
+      if (watchReconnect && req.url === "/v1/events" && upRes.statusCode === 200) {
+        streamAccepted = true;
+        sseConnected.resolve();
+      }
+      const isResync = streamAccepted && !resyncCaptured && req.url.startsWith("/v1/selections/");
+      if (isResync) resyncCaptured = true;
+      res.writeHead(upRes.statusCode, upRes.headers);
+      if (isResync) upRes.once("end", () => resyncDone.resolve());
+      upRes.pipe(res);
+    });
+    upstream.on("error", () => res.destroy());
+    req.pipe(upstream);
+  }).listen(0, "127.0.0.1");
+  await once(proxy, "listening");
+  t.after(() => new Promise(resolve => {
+    proxy.close(resolve);
+    proxy.closeAllConnections();
+  }));
+  const proxyUrl = "http://127.0.0.1:" + proxy.address().port;
+  const errors = [];
+  const session = AssetLibrary.connectService({url: proxyUrl, token: "reader", pollMs: 10, onError: error => errors.push(error)});
+  t.after(() => session.close());
+  const program = {session, errors}, {seen} = await followed(t, program);
   await service.declare("atlas", {required: [item]});
   await t.waitFor(() => assert.equal(seen.length, 1), {timeout: 5000});
   assert.deepEqual(errors, []);
-  const reqsBeforeDestroy = program.session.stats().requests;
+  watchReconnect = true;
   for (const other of others) other.destroy();
-  // Once slots open, the SSE stream reconnects and completes its resync request.
-  const reconnected = new Promise((resolve, reject) => {
-    const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
-    const off = program.session.onChange(change => {
-      if (change.parts?.includes("selections")) {
-        off();
-        resolve(change);
-      }
-    });
-    signal.addEventListener("abort", () => { off(); reject(new Error("Timed out waiting for SSE reconnect")); }, {once: true});
-  });
-  await reconnected;
-  await t.waitFor(() => assert.ok(program.session.stats().requests > reqsBeforeDestroy), {timeout: 5000});
+  const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
+  const waitWithAbort = (promise, label) => Promise.race([
+    promise,
+    new Promise((_, reject) => {
+      signal.addEventListener("abort", () => reject(new Error(`Timed out waiting for ${label}`)), {once: true});
+    }),
+  ]);
+  // Wait for this client's genuine HTTP 200 /v1/events stream and its post-reconnect resync read.
+  await waitWithAbort(sseConnected.promise, "SSE stream HTTP 200");
+  await waitWithAbort(resyncDone.promise, "post-reconnect resync read");
+  await new Promise(resolve => setImmediate(resolve));
   const reqsAfterReconnect = program.session.stats().requests;
   await service.declare("atlas", {required: [item, {...item, name: "copper"}]});
   await t.waitFor(() => assert.equal(seen.length, 2), {timeout: 5000});

@@ -108,10 +108,10 @@ jobs:
                   out.e2e = true;
                   out.package = true;
                   if (f === "packages/asset-library/package.json") out.browser_selectors = true;
-                } else if (/^packages\/asset-library\/test\/.*\.test\.js$/.test(f)) {
-                  out.selectors = true;
                 } else if (/^packages\/asset-library\/test\/browser\//.test(f)) {
                   out.browser_selectors = true;
+                } else if (/^packages\/asset-library\/test\/[^/]+\.test\.js$/.test(f)) {
+                  out.selectors = true;
                 } else if (f === "docs/selectors.md") {
                   out.selectors = true;
                 } else if (f.startsWith("docs/consumers/")) {

@@ -85,6 +85,24 @@ export function icon(seed, side = 64) {
   return PNG.sync.write(png);
 }
 
+export function waitForCatalog(provider, id = 1, parentSignal, timeoutMs = 5000) {
+  if (provider.catalog(id)) return Promise.resolve();
+  const signal = parentSignal ? AbortSignal.any([parentSignal, AbortSignal.timeout(timeoutMs)]) : AbortSignal.timeout(timeoutMs);
+  return new Promise((resolve, reject) => {
+    const finish = (fn, value) => {
+      off();
+      signal.removeEventListener("abort", onAbort);
+      fn(value);
+    };
+    const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog ${id}: ${JSON.stringify(provider.status(id))}`));
+    const off = provider.onCatalogChanged(() => {
+      if (provider.catalog(id)) finish(resolve);
+    });
+    signal.addEventListener("abort", onAbort, {once: true});
+    if (provider.catalog(id)) finish(resolve);
+  });
+}
+
 // The controller's default pack, resolved from generated icons. Each entry in items is a category's
 // types and names. A name in absent declares a picture that doesn't exist.
 export async function packFixture(t, {items, absent = [], hold = () => {}, ...options}) {
@@ -140,21 +158,7 @@ export async function packFixture(t, {items, absent = [], hold = () => {}, ...op
       await hooks.modPacksUpdated.invoke([packs.get(1)]);
     },
     available(id = 1, timeoutMs = 5000) {
-      if (provider.catalog(id)) return Promise.resolve();
-      const signal = AbortSignal.any([t.signal, AbortSignal.timeout(timeoutMs)]);
-      return new Promise((resolve, reject) => {
-        const finish = (fn, value) => {
-          off();
-          signal.removeEventListener("abort", onAbort);
-          fn(value);
-        };
-        const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog ${id}: ${JSON.stringify(provider.status(id))}`));
-        const off = provider.onCatalogChanged(() => {
-          if (provider.catalog(id)) finish(resolve);
-        });
-        signal.addEventListener("abort", onAbort, {once: true});
-        if (provider.catalog(id)) finish(resolve);
-      });
+      return waitForCatalog(provider, id, t.signal, timeoutMs);
     },
   };
 }

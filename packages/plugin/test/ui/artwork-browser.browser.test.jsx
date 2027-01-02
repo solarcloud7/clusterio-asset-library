@@ -1,3 +1,4 @@
+import {act} from "react";
 import {afterEach, expect, test, vi} from "vitest";
 import {cleanup} from "vitest-browser-react";
 import {page, userEvent} from "vitest/browser";
@@ -150,9 +151,10 @@ test("handles unexpected work, missing Web Crypto, corrupt image bytes, failed r
 
 test("search reports matches, no matches, unsupported PNGs, and ignores late reads", async () => {
   const slow = Promise.withResolvers();
+  let slowRead;
   const client = createBrowserClient({
     getSourceOriginal: vi.fn(async (id, file) => {
-      if (file.path === fileWide.path) return slow.promise;
+      if (file.path === fileWide.path) return (slowRead = slow.promise);
       return {bytes: await makePngBytes(file.width, file.height), work: cleanWork, browserVerified: true};
     }),
   });
@@ -172,8 +174,13 @@ test("search reports matches, no matches, unsupported PNGs, and ignores late rea
   await page.getByRole("button", {name: /small\.png/}).click();
   await expect.poll(() => document.querySelector("[data-fact='path']")?.textContent).toBe("graphics/small.png");
 
-  slow.resolve({bytes: await makePngBytes(1024, 512), work: cleanWork, browserVerified: true});
-  await expect.poll(() => document.querySelector("[data-fact='path']")?.textContent).toBe("graphics/small.png");
+  const lateBytes = await makePngBytes(1024, 512);
+  await act(async () => {
+    slow.resolve({bytes: lateBytes, work: cleanWork, browserVerified: true});
+    await slowRead;
+    await Promise.resolve();
+  });
+  expect(document.querySelector("[data-fact='path']")?.textContent).toBe("graphics/small.png");
 });
 
 test("narrow viewport and tab switching keep state usable", async () => {
@@ -183,6 +190,7 @@ test("narrow viewport and tab switching keep state usable", async () => {
   await page.getByRole("button", {name: /graphics/}).click();
   await page.getByRole("button", {name: /small\.png/}).click();
   await expect.element(page.getByRole("region", {name: "Evidence for the latest read"})).toBeVisible();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 
   await page.getByRole("tab", {name: "Items"}).click();
   await expect.element(page.getByText("1 in Pack")).toBeVisible();

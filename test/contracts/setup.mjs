@@ -4,6 +4,7 @@ import {join} from "node:path";
 import {AssetLibrary} from "@solarcloud7/clusterio-asset-library";
 import {pipePictures} from "@solarcloud7/clusterio-asset-library/pipes";
 import setupController from "../../packages/plugin/controller/index.js";
+import {waitForCatalog} from "../../packages/plugin/test/artwork-fixture.mjs";
 import {listen} from "../../packages/service/src/index.js";
 import {fixtureSources} from "../fixtures/open-chat-relay.mjs";
 import {emitDump, image} from "../fixtures/installation.mjs";
@@ -61,22 +62,7 @@ export async function openController(t, {dir, game, mods: [base], sample, http},
   const provider = await setupController({controller, plugin: {name}, logger: logger(t)},
     {token: "controller"});
   t.after(() => Promise.all(shutdown.map(fn => fn())));
-  if (!provider.catalog(1)) {
-    const signal = AbortSignal.any([t.signal, AbortSignal.timeout(5000)]);
-    await new Promise((resolve, reject) => {
-      const finish = (fn, value) => {
-        off();
-        signal.removeEventListener("abort", onAbort);
-        fn(value);
-      };
-      const onAbort = () => finish(reject, new Error(`Timed out waiting for catalog 1: ${JSON.stringify(provider.status(1))}`));
-      const off = provider.onCatalogChanged(() => {
-        if (provider.catalog(1)) finish(resolve);
-      });
-      signal.addEventListener("abort", onAbort, {once: true});
-      if (provider.catalog(1)) finish(resolve);
-    });
-  }
+  await waitForCatalog(provider, 1, t.signal);
   controller.loadedPlugins = new Set(controller.pluginInfos);
   const plugins = {checkEnabled: key => key === name, waitFor: async key => key === name ? provider : undefined};
   const context = {controller, plugins, logger: logger(t)};

@@ -1,3 +1,4 @@
+import {act} from "react";
 import {afterEach, expect, test, vi} from "vitest";
 import {cleanup} from "vitest-browser-react";
 import {page, userEvent} from "vitest/browser";
@@ -101,13 +102,16 @@ test("late search reply cannot overwrite the newer search result", async () => {
   await userEvent.fill(search, "new");
   await expect.element(page.getByText("1 match in Space Age")).toBeVisible();
 
-  slow.resolve({
-    snapshot: "snap-1",
-    pack: packA,
-    offset: 0,
-    total: 1,
-    categories: [{name: "item", count: 1}],
-    items: [sampleItems[1]],
+  await act(async () => {
+    slow.resolve({
+      snapshot: "snap-1",
+      pack: packA,
+      offset: 0,
+      total: 1,
+      categories: [{name: "item", count: 1}],
+      items: [sampleItems[1]],
+    });
+    await slow.promise;
   });
   await expect.element(page.getByRole("button", {name: /iron-plate/})).toBeVisible();
   await expect.element(page.getByRole("button", {name: /copper-plate/})).not.toBeInTheDocument();
@@ -241,6 +245,67 @@ test("renders problem states and supports retry after transient failure", async 
   await expect.element(page.getByText("1 in Space Age")).toBeVisible();
 });
 
+test("failed item pictures recover on Try again without unmounting tiles", async () => {
+  let failPictures = true;
+  const client = createItemsClient({
+    pictures: vi.fn((snapshot, item, callback) => {
+      let active = true;
+      if (failPictures) {
+        queueMicrotask(() => { if (active) callback({error: new Error("Service unreachable")}); });
+      } else {
+        makePngBase64(32, 32, [90, 170, 240, 255]).then(png => {
+          if (active) callback({picture: {width: 32, height: 32, png}});
+        });
+      }
+      return () => { active = false; };
+    }),
+  });
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("Some pictures couldn't be loaded")).toBeVisible();
+  await expect.element(page.getByText("Couldn't load").first()).toBeVisible();
+  const ironTile = page.getByRole("button", {name: /iron-plate/}).element();
+
+  failPictures = false;
+  await page.getByRole("button", {name: "Try again"}).click();
+  await expect.element(page.getByText("Some pictures couldn't be loaded")).not.toBeInTheDocument();
+  await expect.element(page.getByText("Couldn't load")).not.toBeInTheDocument();
+  await expect.poll(() => !!ironTile.querySelector("img")).toBe(true);
+  expect(page.getByRole("button", {name: /iron-plate/}).element()).toBe(ironTile);
+});
+
+test("same-revision repair restores missing artwork when a fresh list reply arrives", async () => {
+  let repaired = false;
+  let calls = 0;
+  const client = createItemsClient({
+    listItems: vi.fn(async ({snapshot}) => {
+      calls++;
+      if (repaired && snapshot === "snap-1") {
+        throw Object.assign(new Error("Pack changed"), {state: "changed"});
+      }
+      const items = sampleItems.map(item =>
+        item.name === "crude-oil" ? {...item, available: repaired} : item);
+      return {
+        snapshot: repaired ? "snap-2" : "snap-1",
+        pack: packA,
+        offset: 0,
+        total: items.length,
+        categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+        items,
+      };
+    }),
+  });
+  const {rerender} = await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("No picture")).toBeVisible();
+  const crudeTile = page.getByRole("button", {name: /crude-oil/}).element();
+
+  repaired = true;
+  await rerender(<Items client={client} turn="true/2" onFirst={() => {}}/>);
+  await expect.poll(() => calls >= 3).toBe(true);
+  await expect.element(page.getByText("No picture")).not.toBeInTheDocument();
+  await expect.poll(() => !!crudeTile.querySelector("img")).toBe(true);
+  expect(page.getByRole("button", {name: /crude-oil/}).element()).toBe(crudeTile);
+});
+
 test("narrow viewport keeps item search and modal usable without overflow", async () => {
   await page.viewport(390, 844);
   const client = createItemsClient();
@@ -248,5 +313,5 @@ test("narrow viewport keeps item search and modal usable without overflow", asyn
   await expect.element(page.getByLabelText("Search by name")).toBeVisible();
   await page.getByRole("button", {name: /iron-plate/}).click();
   await expect.element(page.getByRole("dialog")).toBeVisible();
-  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(395);
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(window.innerWidth);
 });
