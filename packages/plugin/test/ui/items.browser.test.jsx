@@ -1,0 +1,251 @@
+import {afterEach, expect, test, vi} from "vitest";
+import {cleanup} from "vitest-browser-react";
+import {page, userEvent} from "vitest/browser";
+import {Items} from "../../web/items.jsx";
+import {makePngBase64, renderWithAntd} from "./helpers.jsx";
+
+afterEach(async () => {
+  await cleanup();
+  await page.viewport(1280, 900);
+});
+
+const packA = {name: "Space Age", revision: "a".repeat(64)};
+const packB = {name: "Bob's Pack", revision: "b".repeat(64)};
+const sampleItems = [
+  {category: "item", type: "item", name: "iron-plate", available: true},
+  {category: "item", type: "item", name: "copper-plate", available: true},
+  {category: "fluid", type: "fluid", name: "crude-oil", available: false},
+];
+
+function createItemsClient(overrides = {}) {
+  return {
+    listItems: vi.fn(async ({search = "", category = ""}) => {
+      const needle = search.toLowerCase().replace(/[\s_-]+/g, "");
+      const filtered = sampleItems.filter(item =>
+        (!category || item.category === category)
+        && (!needle || item.name.toLowerCase().replace(/[\s_-]+/g, "").includes(needle)));
+      return {
+        snapshot: "snap-1",
+        pack: packA,
+        offset: 0,
+        total: filtered.length,
+        categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+        items: filtered,
+      };
+    }),
+    pictures: vi.fn((snapshot, item, callback) => {
+      let active = true;
+      makePngBase64(32, 32, [90, 170, 240, 255]).then(png => {
+        if (active) callback({picture: {width: 32, height: 32, png}});
+      });
+      return () => { active = false; };
+    }),
+    ...overrides,
+  };
+}
+
+test("renders grid, shows missing picture label, and narrows by search and category", async () => {
+  const client = createItemsClient();
+  const onFirst = vi.fn();
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={onFirst}/>);
+
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+  await expect.element(page.getByText("No picture")).toBeVisible();
+  await expect.element(page.getByRole("button", {name: /iron-plate/})).toBeVisible();
+  expect(onFirst).toHaveBeenCalledWith(undefined);
+
+  const search = page.getByLabelText("Search by name");
+  await userEvent.fill(search, "iron plate");
+  await expect.element(page.getByText("1 match in Space Age")).toBeVisible();
+  await expect.element(page.getByRole("button", {name: /copper-plate/})).not.toBeInTheDocument();
+
+  await userEvent.clear(search);
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+  await page.getByText("All", {exact: true}).click();
+  await page.getByText("Fluids (1)", {exact: true}).click();
+  await expect.element(page.getByText("Fluids: 1 in Space Age")).toBeVisible();
+  await expect.element(page.getByRole("button", {name: /crude-oil/})).toBeVisible();
+});
+
+test("late search reply cannot overwrite the newer search result", async () => {
+  const slow = Promise.withResolvers();
+  const client = createItemsClient({
+    listItems: vi.fn(({search = ""}) => {
+      if (search === "old") return slow.promise;
+      if (search === "new") {
+        return Promise.resolve({
+          snapshot: "snap-1",
+          pack: packA,
+          offset: 0,
+          total: 1,
+          categories: [{name: "item", count: 1}],
+          items: [sampleItems[0]],
+        });
+      }
+      return Promise.resolve({
+        snapshot: "snap-1",
+        pack: packA,
+        offset: 0,
+        total: sampleItems.length,
+        categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+        items: sampleItems,
+      });
+    }),
+  });
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+
+  const search = page.getByLabelText("Search by name");
+  await userEvent.fill(search, "old");
+  await expect.poll(() => client.listItems.mock.calls.some(([arg]) => arg.search === "old")).toBe(true);
+  await userEvent.fill(search, "new");
+  await expect.element(page.getByText("1 match in Space Age")).toBeVisible();
+
+  slow.resolve({
+    snapshot: "snap-1",
+    pack: packA,
+    offset: 0,
+    total: 1,
+    categories: [{name: "item", count: 1}],
+    items: [sampleItems[1]],
+  });
+  await expect.element(page.getByRole("button", {name: /iron-plate/})).toBeVisible();
+  await expect.element(page.getByRole("button", {name: /copper-plate/})).not.toBeInTheDocument();
+});
+
+test("keyboard Enter opens item modal and Escape closes it returning focus to the tile", async () => {
+  const client = createItemsClient();
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  const tile = page.getByRole("button", {name: /iron-plate/});
+  await expect.element(tile).toBeVisible();
+
+  tile.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.element(page.getByRole("img", {name: "iron-plate icon"})).toBeVisible();
+  await expect.poll(() => document.querySelector("[data-fact='icon-size']")?.textContent).toBe("32 × 32 px");
+  await expect.poll(() => page.getByRole("dialog").element().contains(document.activeElement)).toBe(true);
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(tile.element());
+});
+
+test("background reload while modal is open keeps ItemDetails mounted and focus intact (PR #79)", async () => {
+  const reload = Promise.withResolvers();
+  let calls = 0;
+  const client = createItemsClient({
+    listItems: vi.fn(({snapshot}) => {
+      calls++;
+      if (calls === 1) {
+        return Promise.resolve({
+          snapshot: "snap-1",
+          pack: packA,
+          offset: 0,
+          total: sampleItems.length,
+          categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+          items: sampleItems,
+        });
+      }
+      if (snapshot === "snap-1") {
+        return Promise.reject(Object.assign(new Error("Pack changed"), {state: "changed"}));
+      }
+      return reload.promise;
+    }),
+  });
+  const {rerender} = await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+
+  const tile = page.getByRole("button", {name: /iron-plate/});
+  tile.element().focus();
+  await userEvent.keyboard("{Enter}");
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.poll(() => document.querySelector("[data-fact='pack']")?.textContent).toBe("Space Age");
+
+  // Trigger background reload with same revision while modal stays open.
+  await rerender(<Items client={client} turn="true/2" onFirst={() => {}}/>);
+  await expect.poll(() => calls >= 3).toBe(true);
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.poll(() => document.querySelector("[data-fact='pack']")?.textContent).toBe("Space Age");
+
+  reload.resolve({
+    snapshot: "snap-2",
+    pack: packA,
+    offset: 0,
+    total: sampleItems.length,
+    categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+    items: sampleItems,
+  });
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  await expect.poll(() => document.querySelector("[data-fact='revision']")?.textContent).toBe(packA.revision);
+  await expect.poll(() => page.getByRole("dialog").element().contains(document.activeElement)).toBe(true);
+
+  await userEvent.keyboard("{Escape}");
+  await expect.element(page.getByRole("dialog")).not.toBeInTheDocument();
+  await expect.poll(() => document.activeElement).toBe(tile.element());
+});
+
+test("displays pack-changed banner when pack revision changes", async () => {
+  let currentPack = packA;
+  const client = createItemsClient({
+    listItems: vi.fn(async ({snapshot}) => {
+      if (snapshot && currentPack === packB) {
+        throw Object.assign(new Error("Changed"), {state: "changed"});
+      }
+      return {
+        snapshot: currentPack === packA ? "snap-a" : "snap-b",
+        pack: currentPack,
+        offset: 0,
+        total: sampleItems.length,
+        categories: [{name: "item", count: 2}, {name: "fluid", count: 1}],
+        items: sampleItems,
+      };
+    }),
+  });
+  const {rerender} = await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("3 in Space Age")).toBeVisible();
+
+  currentPack = packB;
+  await rerender(<Items client={client} turn="true/2" onFirst={() => {}}/>);
+  await expect.element(page.getByText("The pack changed, so its items were loaded again.")).toBeVisible();
+  await expect.element(page.getByText("3 in Bob's Pack")).toBeVisible();
+});
+
+test("renders problem states and supports retry after transient failure", async () => {
+  for (const [state, message, expected] of [
+    ["no_pack", "No default mod pack.", /No default mod pack\./],
+    ["resolving", "Preparing artwork…", /Preparing artwork…/],
+    ["unconfigured", "Library is not configured.", /Library is not configured\./],
+    [undefined, "Permission denied", /You don't have permission to see these items/],
+  ]) {
+    const client = createItemsClient({
+      listItems: vi.fn(async () => { throw Object.assign(new Error(message), state ? {state} : {}); }),
+    });
+    await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+    await expect.element(page.getByText(expected)).toBeVisible();
+    await cleanup();
+  }
+
+  let fail = true;
+  const client = createItemsClient({
+    listItems: vi.fn(async () => {
+      if (fail) throw new Error("Service unreachable");
+      return {snapshot: "snap-1", pack: packA, offset: 0, total: 1, categories: [{name: "item", count: 1}], items: [sampleItems[0]]};
+    }),
+  });
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByText("Couldn't load items")).toBeVisible();
+  fail = false;
+  await page.getByRole("button", {name: "Try again"}).click();
+  await expect.element(page.getByText("1 in Space Age")).toBeVisible();
+});
+
+test("narrow viewport keeps item search and modal usable without overflow", async () => {
+  await page.viewport(390, 844);
+  const client = createItemsClient();
+  await renderWithAntd(<Items client={client} turn="true/1" onFirst={() => {}}/>);
+  await expect.element(page.getByLabelText("Search by name")).toBeVisible();
+  await page.getByRole("button", {name: /iron-plate/}).click();
+  await expect.element(page.getByRole("dialog")).toBeVisible();
+  expect(document.documentElement.scrollWidth).toBeLessThanOrEqual(395);
+});

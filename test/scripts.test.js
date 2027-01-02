@@ -17,7 +17,15 @@ test("every test file is run by a script, and CI runs that script", () => {
   const automatic = Object.keys(scripts).filter(name => name.startsWith("test:") && scripts[name].includes("--test"));
   const run = new Set(automatic.flatMap(name => scripts[name].split(" ").filter(part => /\.(m?js)$/.test(part) && !part.includes("fixtures"))
     .flatMap(pattern => globSync(pattern, {cwd: root}))).map(path => path.replaceAll("\\", "/")));
-  const tests = files.filter(path => /\.(test|browser)\.m?[jt]s$/.test(path) || /\.m?js$/.test(path) && /from "node:test"/.test(read(path)));
+  for (const [script, pattern] of [
+    ["test:browser:selectors", "packages/asset-library/test/*.browser.test.js"],
+    ["test:ui", "packages/plugin/test/ui/*.browser.test.jsx"],
+  ]) {
+    if (scripts[script]?.includes("vitest")) {
+      for (const path of globSync(pattern, {cwd: root})) run.add(path.replaceAll("\\", "/"));
+    }
+  }
+  const tests = files.filter(path => /\.(test|browser)\.m?[jt]s$/.test(path) || /\.browser\.test\.jsx$/.test(path) || /\.m?js$/.test(path) && /from "node:test"/.test(read(path)));
   assert.ok(tests.length > 40);
   assert.deepEqual(tests.filter(path => !run.has(path)), [], "No script runs these tests");
   const workflow = read(".github/workflows/ci.yml");

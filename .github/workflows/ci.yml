@@ -27,6 +27,7 @@ jobs:
       service: ${{ steps.filter.outputs.service }}
       controller: ${{ steps.filter.outputs.controller }}
       browser_selectors: ${{ steps.filter.outputs.browser_selectors }}
+      ui: ${{ steps.filter.outputs.ui }}
       browser_plugin: ${{ steps.filter.outputs.browser_plugin }}
       package: ${{ steps.filter.outputs.package }}
     steps:
@@ -46,7 +47,7 @@ jobs:
             import {execFileSync} from "node:child_process";
             import {appendFileSync} from "node:fs";
 
-            const keys = ["selectors", "service", "controller", "browser_selectors", "browser_plugin", "package"];
+            const keys = ["selectors", "service", "controller", "browser_selectors", "ui", "browser_plugin", "package"];
             const out = Object.fromEntries(keys.map(k => [k, false]));
             const all = () => { for (const k of keys) out[k] = true; };
 
@@ -67,6 +68,7 @@ jobs:
                 f === "package.json" ||
                 f === "pnpm-lock.yaml" ||
                 f === "pnpm-workspace.yaml" ||
+                f === "vitest.config.js" ||
                 /^eslint\.config\./.test(f) ||
                 f === ".github/workflows/ci.yml" ||
                 f.startsWith("ci/") ||
@@ -107,7 +109,7 @@ jobs:
                   if (f === "packages/asset-library/package.json") out.browser_selectors = true;
                 } else if (/^packages\/asset-library\/test\/.*\.test\.js$/.test(f)) {
                   out.selectors = true;
-                } else if (/^packages\/asset-library\/test\/.*\.browser\.mjs$/.test(f)) {
+                } else if (/^packages\/asset-library\/test\/.*\.browser\.(?:mjs|test\.js)$/.test(f)) {
                   out.browser_selectors = true;
                 } else if (f === "docs/selectors.md") {
                   out.selectors = true;
@@ -126,8 +128,18 @@ jobs:
                   out.service = true;
                 } else if (f.startsWith("packages/plugin/web/")) {
                   out.controller = true;
+                  out.ui = true;
                   out.browser_plugin = true;
                   out.package = true;
+                } else if (
+                  f.startsWith("packages/plugin/test/ui/") ||
+                  /^packages\/plugin\/test\/status-(?:fixtures|replies)\.mjs$/.test(f)
+                ) {
+                  out.ui = true;
+                  if (/^packages\/plugin\/test\/status-(?:fixtures|replies)\.mjs$/.test(f)) {
+                    out.controller = true;
+                    out.browser_plugin = true;
+                  }
                 } else if (
                   /^packages\/plugin\/test\/.*\.browser\.mjs$/.test(f) ||
                   f === "packages/plugin/test/dashboard-site.mjs"
@@ -227,6 +239,19 @@ jobs:
       - name: Test offline selector browser modules
         run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:browser:selectors
 
+  ui:
+    needs: changes
+    if: needs.changes.outputs.ui == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - *checkout_full
+      - *pnpm
+      - *node
+      - *install
+      - name: Test plugin UI components in Chromium
+        run: pnpm --filter @solarcloud7/clusterio-asset-library-plugin exec playwright install --with-deps --only-shell chromium && pnpm run test:ui
+
   browser-plugin:
     needs: changes
     if: needs.changes.outputs.browser_plugin == 'true'
@@ -269,7 +294,7 @@ jobs:
           retention-days: 30
 
   ci-ok:
-    needs: [changes, lint, selectors, service, controller, browser-selectors, browser-plugin, package]
+    needs: [changes, lint, selectors, service, controller, browser-selectors, ui, browser-plugin, package]
     if: always()
     runs-on: ubuntu-latest
     timeout-minutes: 5
@@ -285,6 +310,7 @@ jobs:
               service: "service",
               controller: "controller",
               "browser-selectors": "browser_selectors",
+              ui: "ui",
               "browser-plugin": "browser_plugin",
               package: "package",
             };

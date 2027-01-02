@@ -16,9 +16,10 @@ const id = ({type, name}) => type + "/" + name;
 // Load the pages somebody asks to see. Every page after the first belongs to the
 // same pack as the first one, or the controller answers that the pack changed.
 function useItems(client, {search, category, shown, turn}) {
+  const queryKey = JSON.stringify([search, category]);
   const key = JSON.stringify([search, category, turn]);
   const [state, setState] = useState({});
-  const current = state.key === key ? state : {key, items: []};
+  const current = state.key === key ? state : {key, queryKey, items: []};
   const {items, total, error} = current;
   const loading = !error && (total === undefined || items.length < Math.min(total, shown));
   useEffect(() => {
@@ -28,13 +29,15 @@ function useItems(client, {search, category, shown, turn}) {
     client.listItems({search, category, offset, limit: pageSize, snapshot: offset ? current.snapshot : undefined}).then(reply => {
       if (!live) return;
       if (!reply.items.length && offset < reply.total) throw new Error("The list of items ended early.");
-      setState({key, ...reply, items: [...items, ...reply.items]});
-    }).catch(failure => live && setState({key, items: [], error: failure}));
+      setState({key, queryKey, ...reply, items: [...items, ...reply.items]});
+    }).catch(failure => live && setState({key, queryKey, items: [], error: failure}));
     return () => { live = false; };
-  }, [client, key, loading, items.length]);
-  // While the next answer is on its way, the last problem still counts, and the filter keeps its choices.
+  }, [client, key, queryKey, loading, items.length]);
+  // While the next answer is on its way, the last problem still counts, the filter keeps its choices,
+  // and a background reload of the same query keeps tiles mounted so an open modal retains focus return.
+  const keepGrid = loading && state.queryKey === queryKey && !state.error && state.items?.length > 0;
   const preparing = loading && state.error?.state !== "changed" ? state.error : undefined;
-  return {...current, loading, error: error ?? preparing, categories: state.categories ?? [],
+  return {...current, items: keepGrid ? state.items : items, loading, error: error ?? preparing, categories: state.categories ?? [],
     lastPack: state.pack, lastSnapshot: state.snapshot};
 }
 
@@ -204,7 +207,7 @@ export function Items({client, turn, colors, onFirst}) {
     {total === undefined && !problem && <Spin/>}
     {total === 0 && <Empty image={Empty.PRESENTED_IMAGE_SIMPLE}
       description={search ? "No " + (label ? label.toLowerCase() : "items") + " match “" + search + "”." : "This pack has no items."}/>}
-    <ul className="al-grid">{items.map(item => <Tile key={id(item)} item={item} snapshot={snapshot} pictures={pictures}
+    <ul className="al-grid">{items.map(item => <Tile key={id(item)} item={item} snapshot={detailSnapshot} pictures={pictures}
       onOpen={show} onError={failed}/>)}</ul>
     {total > shown && <Button block loading={loading} onClick={() => setShown(value => value + pageSize)}>Show more</Button>}
     <Modal className="al-page al-item" style={colors} open={open} title={selected?.name} footer={null}

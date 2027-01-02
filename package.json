@@ -13,7 +13,8 @@
     "test:selectors": "node --import ./test/fixtures/standalone.mjs --test packages/asset-library/test/*.test.js",
     "test:service": "node --import ./test/fixtures/standalone.mjs --test test/*.test.js test/contracts/*.test.js test/end-to-end/*.test.js packages/service/test/*.test.js",
     "test:controller": "node --test packages/plugin/test/*.test.js",
-    "test:browser:selectors": "node --test packages/asset-library/test/*.browser.mjs",
+    "test:browser:selectors": "vitest run --project selectors",
+    "test:ui": "vitest run --project ui",
     "test:browser:plugin": "node --test packages/plugin/test/*.browser.mjs",
     "test:types": "tsc --noEmit --strict --target es2024 --module nodenext test/types/consumer.mts && tsc -p packages/asset-library/tsconfig.json",
     "test:package": "pnpm --filter @solarcloud7/clusterio-asset-library-plugin build && node ci/package.mjs",
@@ -22,12 +23,18 @@
     "export-pack": "node cli.js"
   },
   "devDependencies": {
+    "@playwright/test": "1.66.1",
     "@solarcloud7/clusterio-asset-library": "workspace:*",
     "@types/node": "24.19.5",
+    "@vitejs/plugin-react": "6.4.0",
+    "@vitest/browser-playwright": "5.1.2",
     "ajv": "8.20.0",
     "eslint": "10.17.0",
+    "playwright": "1.66.1",
     "pngjs": "7.0.0",
     "typescript": "5.9.3",
+    "vitest": "5.1.2",
+    "vitest-browser-react": "2.3.0",
     "yaml": "2.9.1",
     "yazl": "3.3.1"
   }
