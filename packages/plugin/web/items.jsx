@@ -34,7 +34,8 @@ function useItems(client, {search, category, shown, turn}) {
   }, [client, key, loading, items.length]);
   // While the next answer is on its way, the last problem still counts, and the filter keeps its choices.
   const preparing = loading && state.error?.state !== "changed" ? state.error : undefined;
-  return {...current, loading, error: error ?? preparing, categories: state.categories ?? []};
+  return {...current, loading, error: error ?? preparing, categories: state.categories ?? [],
+    lastPack: state.pack, lastSnapshot: state.snapshot};
 }
 
 function Picture({picture}) {
@@ -120,7 +121,8 @@ export function Items({client, turn, colors, onFirst}) {
   const [selected, setSelected] = useState();
   const [open, setOpen] = useState(false);
   const list = useItems(client, {search, category, shown, turn: reloads});
-  const {items, total, error, loading, snapshot, pack, categories} = list;
+  const {items, total, error, loading, snapshot, pack, categories, lastPack, lastSnapshot} = list;
+  const detailPack = pack ?? lastPack, detailSnapshot = snapshot ?? lastSnapshot;
   const known = useRef(), seen = useRef(turn);
   const {pictures} = client;
 
@@ -207,7 +209,7 @@ export function Items({client, turn, colors, onFirst}) {
     {total > shown && <Button block loading={loading} onClick={() => setShown(value => value + pageSize)}>Show more</Button>}
     <Modal className="al-page al-item" style={colors} open={open} title={selected?.name} footer={null}
       onCancel={() => setOpen(false)} destroyOnHidden>
-      {selected && pack && <ItemDetails key={id(selected)} item={selected} snapshot={snapshot} pack={pack} pictures={pictures} onError={failed}/>}
+      {selected && detailPack && <ItemDetails key={id(selected)} item={selected} snapshot={detailSnapshot} pack={detailPack} pictures={pictures} onError={failed}/>}
     </Modal>
   </section>;
 }
