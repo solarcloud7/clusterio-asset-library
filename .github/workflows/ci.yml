@@ -124,13 +124,17 @@ jobs:
                   f.startsWith("test/end-to-end/")
                 ) {
                   out.service = true;
+                } else if (f.startsWith("packages/plugin/web/")) {
+                  out.controller = true;
+                  out.browser_plugin = true;
+                  out.package = true;
                 } else if (
-                  f.startsWith("packages/plugin/web/") ||
                   /^packages\/plugin\/test\/.*\.browser\.mjs$/.test(f) ||
                   f === "packages/plugin/test/dashboard-site.mjs"
                 ) {
                   out.browser_plugin = true;
-                  out.package = true;
+                } else if (/^packages\/plugin\/test\/.*\.test\.js$/.test(f)) {
+                  out.controller = true;
                 } else if (f.startsWith("packages/plugin/")) {
                   out.service = true;
                   out.controller = true;
